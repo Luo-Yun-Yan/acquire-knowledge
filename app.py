@@ -5,6 +5,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -26,6 +27,7 @@ DB_PATH = BASE_DIR / "data.db"
 FILES_DIR = BASE_DIR / "data" / "files"
 AVATARS_DIR = BASE_DIR / "data" / "avatars"
 VIDEOS_DIR = BASE_DIR / "data" / "videos"
+SHARE_UPLOADS_DIR = BASE_DIR / "data" / "share_uploads"
 TYPE_NAMES = {"text": "文本", "image": "图片", "file": "文件", "video": "视频"}
 AI_URL = "https://api.deepseek.com/chat/completions"
 AI_MODEL = "deepseek-flash"
@@ -75,6 +77,12 @@ REPORT_TYPE_NAMES = {
 }
 HEAT_FORMULA = "热度 = 浏览 + 点赞×2 + 收藏×3 + 评论×2"
 VIDEO_MAX_BYTES = 100 * 1024 * 1024
+SHARE_TITLE_MAX = 60
+SHARE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+SHARE_FILE_MAX_BYTES = 50 * 1024 * 1024
+SHARE_VIDEO_MAX_BYTES = 100 * 1024 * 1024
+SHARE_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+SHARE_VIDEO_EXTS = (".mp4", ".webm")
 SHARE_CONFIRM_TEXT = (
     "本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，"
     "用于在分享区公开展示。是否确认？"
@@ -147,10 +155,10 @@ USAGE_TEXT = r"""
 
 ## 🌐 分享区
 - **位置**：左侧导航「分享区」。
-- **作用**：不用搜索也能浏览其他用户公开分享的资料/视频，并进行点赞、收藏、关注作者、评论、转发链接等互动。
-- **用法**：顶部可切换「总热度区」「类热度区」「最新」，也可以输入关键词搜索。卡片上点「👍 点赞」「⭐ 收藏」「关注作者」「转发分享链接」「写评论」「举报」；自己的分享有「取消分享」。分享区顶部还能上传视频（mp4/webm，≤100MB，存 `data/videos`），用 `st.video` 播放并显示浏览数。
+- **作用**：不用搜索也能浏览其他用户公开分享的文本、图片、文件、视频，并进行点赞、收藏、关注作者、评论、转发链接等互动。
+- **用法**：顶部可切换「总热度区」「类热度区」「最新」，也可以输入关键词搜索。卡片上点「👍 点赞」「⭐ 收藏」「关注作者」「转发分享链接」「写评论」「举报」；自己的分享有「取消分享」。分享区顶部展开「📤 上传分享（文本 / 图片 / 文件 / 视频）」一份表单：选类型、填标题（必填，≤60 字）和正文（文本必填，其他可填说明），可选填标签，上传图片/文件/视频；文本直接用 `st.write`，图片用 `st.image`，文件用 `st.download_button`，视频用 `st.video`。图片支持 png/jpg/jpeg/gif/webp/bmp 且 ≤10MB；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB。图片、文件、视频存 `data/share_uploads/`，分享表记 `type`、`content`、`file_path`。原来的「上传视频到分享区」单独入口已删除。
 - **注意**：热度公式 = 浏览 + 点赞×2 + 收藏×3 + 评论×2。总热度区按这个公式从高到低排；类热度区按标签分类，类别名按该类总热度排序，类内分享也按热度排；最新按发布时间倒序。浏览数每个浏览器会话每条分享计一次。作者取消分享/删除内容时，会删掉评论、点赞、收藏记录和文件副本；关注是账号级，不会因为删一条分享而取消。
-- **分享前确认**：点「分享」会先出现确认框：「本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，用于在分享区公开展示。是否确认？」按钮只有「确认」「取消」。只有点「确认」才写入分享表；点「取消」不写入、不报错，并显示「目前此功能还在规划，使用时间待定」。未确认前分享功能不可用。
+- **分享前确认**：点「分享」会先出现确认框：「本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，用于在分享区公开展示。是否确认？」按钮只有「确认」「取消」。文本、图片、文件、视频四种上传都走这一确认流程：只有点「确认」才写入分享表、落盘附件；点「取消」不写入、不报错，并显示「目前此功能还在规划，使用时间待定」。未确认前分享功能不可用。
 
 ## 🏠 个人主页
 - **位置**：左侧导航「个人主页」。
@@ -698,6 +706,7 @@ def init_db():
     FILES_DIR.mkdir(parents=True, exist_ok=True)
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
     VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+    SHARE_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(DB_PATH)) as conn:
         old_labels = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'labels'"
@@ -808,6 +817,8 @@ def init_db():
             conn.execute("ALTER TABLE shares ADD COLUMN favorites INTEGER NOT NULL DEFAULT 0")
         if "owner_hidden" not in share_cols:
             conn.execute("ALTER TABLE shares ADD COLUMN owner_hidden INTEGER NOT NULL DEFAULT 0")
+        if "file_path" not in share_cols:
+            conn.execute("ALTER TABLE shares ADD COLUMN file_path TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS share_favorites (
@@ -1834,7 +1845,10 @@ def cancel_share(user_id, share_id):
         conn.execute("DELETE FROM share_favorites WHERE share_id = ?", (share_id,))
         conn.execute("DELETE FROM shares WHERE id = ? AND user_id = ?", (share_id, user_id))
         conn.commit()
-    if share["type"] in ("image", "file"):
+    attachment = (share["file_path"] or "").strip()
+    if attachment:
+        (SHARE_UPLOADS_DIR / Path(attachment).name).unlink(missing_ok=True)
+    elif share["type"] in ("image", "file"):
         (FILES_DIR / Path(share["content"]).name).unlink(missing_ok=True)
     elif share["type"] == "video":
         (VIDEOS_DIR / Path(share["content"]).name).unlink(missing_ok=True)
@@ -2116,6 +2130,137 @@ def create_video_share(user_id, title, description, filename, data):
         target.unlink(missing_ok=True)
         return False, "视频分享保存失败，请稍后重试。"
     return True, f"视频「{title}」已发布到分享区，并展示在个人主页。"
+
+
+def share_attachment_path(share):
+    """返回分享附件的相对路径：新上传分享用 file_path，旧分享回退 content。"""
+    if not isinstance(share, dict):
+        share = dict(share)
+    file_path = (share.get("file_path") or "").strip()
+    if file_path:
+        return file_path
+    if share.get("type") in ("image", "file", "video"):
+        return (share.get("content") or "").strip()
+    return ""
+
+
+def share_upload_display_name(relative_path):
+    """从分享附件路径得到下载文件名，去掉保存时加的 UUID 前缀。"""
+    name = Path(relative_path or "").name
+    candidate = name[6:] if name.startswith("share_") else name
+    prefix, separator, rest = candidate.partition("_")
+    if separator and len(prefix) == 32 and all(ch in "0123456789abcdef" for ch in prefix.lower()) and rest:
+        return rest
+    return name or "下载文件"
+
+
+def validate_share_file(kind, filename, data):
+    """校验图片/文件/视频分享的扩展名、非空和大小上限，合格返回空字符串。"""
+    if kind not in ("image", "file", "video"):
+        return "请选择分享类型。"
+    data = data or b""
+    if not data:
+        return f"{TYPE_NAMES[kind]}文件是空的，请换一个。"
+    suffix = Path(filename or "").suffix.lower()
+    if kind == "image":
+        if suffix not in SHARE_IMAGE_EXTS:
+            return "图片只支持 png / jpg / jpeg / gif / webp / bmp 格式。"
+        if len(data) > SHARE_IMAGE_MAX_BYTES:
+            return "图片不能超过 10MB。"
+    elif kind == "file":
+        if len(data) > SHARE_FILE_MAX_BYTES:
+            return "文件不能超过 50MB。"
+    else:
+        if suffix not in SHARE_VIDEO_EXTS:
+            return "视频只支持 mp4 / webm 格式。"
+        if len(data) > SHARE_VIDEO_MAX_BYTES:
+            return "视频不能超过 100MB。"
+    return ""
+
+
+def validate_share_upload(kind, title, content, upload):
+    """校验统一分享表单：标题必填≤60字，文本需正文，上传类需合格文件。"""
+    title = (title or "").strip()
+    if kind not in TYPE_NAMES:
+        return "请选择分享类型。"
+    if not title:
+        return "请填写标题。"
+    if len(title) > SHARE_TITLE_MAX:
+        return f"标题不能超过 {SHARE_TITLE_MAX} 个字。"
+    if kind == "text":
+        if upload is not None:
+            return "文本分享不需要上传文件。"
+        if not (content or "").strip():
+            return "请填写文本正文。"
+        return ""
+    if upload is None:
+        return f"请选择要分享的{TYPE_NAMES[kind]}文件。"
+    return validate_share_file(kind, upload.name, upload.getvalue())
+
+
+def create_uploaded_share(user_id, kind, title, content="", filename="", data=b"", tags=""):
+    """把用户上传的文本/图片/文件/视频写入分享表，上传类附件存 data/share_uploads。"""
+    title = (title or "").strip()
+    content = (content or "").strip()
+    tags_text = ", ".join(split_list(tags))
+    if kind not in TYPE_NAMES:
+        return False, "请选择分享类型。"
+    if not title:
+        return False, "请填写标题。"
+    if len(title) > SHARE_TITLE_MAX:
+        return False, f"标题不能超过 {SHARE_TITLE_MAX} 个字。"
+    if kind == "text":
+        if not content:
+            return False, "请填写文本正文。"
+    else:
+        problem = validate_share_file(kind, filename, data)
+        if problem:
+            return False, problem
+    blocked = contains_blocked(" ".join((title, content, tags_text)))
+    if blocked:
+        return False, f"内容包含不当关键词「{blocked}」，不能发布。"
+    relative = ""
+    target = None
+    if kind != "text":
+        SHARE_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        disk_name = f"{uuid4().hex}_{Path(filename or 'upload').name}"
+        target = SHARE_UPLOADS_DIR / disk_name
+        try:
+            target.write_bytes(data)
+        except OSError:
+            target.unlink(missing_ok=True)
+            return False, "附件保存失败，请检查 data/share_uploads 是否可写。"
+        relative = (Path("data") / "share_uploads" / disk_name).as_posix()
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MIN(record_id), 0) FROM shares WHERE user_id = ? AND record_id < 0",
+                (user_id,),
+            ).fetchone()
+            min_record_id = int(row[0] or 0)
+            new_record_id = min_record_id - 1 if min_record_id < 0 else -1
+            conn.execute(
+                "INSERT INTO shares (record_id, user_id, title, summary, tags, content, file_path, type, "
+                "created_at, likes, hidden, views, favorites, owner_hidden) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0)",
+                (
+                    new_record_id,
+                    user_id,
+                    title,
+                    content[:60],
+                    tags_text,
+                    content,
+                    relative,
+                    kind,
+                    now_text(),
+                ),
+            )
+            conn.commit()
+    except sqlite3.Error:
+        if target is not None:
+            target.unlink(missing_ok=True)
+        return False, "分享保存失败，请稍后重试。"
+    return True, f"{TYPE_NAMES[kind]}分享「{title}」已发布到分享区。"
 
 
 def has_liked(user_id, share_id):
@@ -2833,7 +2978,7 @@ def render_share_card(user, share, key_prefix=""):
         )
         st.write("摘要：" + (share["summary"] or "暂无摘要"))
         if share["type"] == "video":
-            video_path = BASE_DIR / share["content"]
+            video_path = BASE_DIR / share_attachment_path(share)
             if video_path.exists():
                 st.video(str(video_path))
             else:
@@ -2889,15 +3034,34 @@ def render_share_card(user, share, key_prefix=""):
             if share["type"] == "text":
                 st.write(share["content"])
             elif share["type"] == "image":
-                image_path = BASE_DIR / share["content"]
+                image_path = BASE_DIR / share_attachment_path(share)
                 if image_path.exists():
                     st.image(str(image_path), width=320)
                 else:
                     st.warning("图片文件不存在。")
             elif share["type"] == "video":
                 st.caption("视频在上方播放。")
+            elif share["type"] == "file":
+                attachment = share_attachment_path(share)
+                file_path = BASE_DIR / attachment if attachment else None
+                if file_path is None or not file_path.exists():
+                    st.warning("文件不存在。")
+                else:
+                    display_name = share_upload_display_name(attachment)
+                    try:
+                        file_bytes = file_path.read_bytes()
+                    except OSError:
+                        st.warning("文件读取失败，请稍后重试。")
+                    else:
+                        st.download_button(
+                            f"⬇ 下载 {display_name}",
+                            data=file_bytes,
+                            file_name=display_name,
+                            mime=mimetypes.guess_type(display_name)[0] or "application/octet-stream",
+                            key=f"share_download_{scope}",
+                        )
             else:
-                st.write(f"文件路径：{share['content']}")
+                st.write(share["content"])
             st.markdown("**评论**")
             comments = list_share_comments(share["id"])
             if not comments:
@@ -2934,7 +3098,7 @@ def render_share_card(user, share, key_prefix=""):
 
 
 def show_share_zone(user, focus_id=None):
-    """画出分享区：总热度/类热度/最新、搜索、互动、视频上传和转发链接详情。"""
+    """画出分享区：总热度/类热度/最新、搜索、互动、统一分享上传和转发链接详情。"""
     user_id = user["id"]
     st.title("🌐 分享区")
     if focus_id is not None:
@@ -2957,11 +3121,12 @@ def show_share_zone(user, focus_id=None):
     keyword = st.text_input("搜索分享", placeholder="搜标题、正文、标签、作者名").strip()
     shares = list_shares(keyword)
     st.caption(f"{sort_mode}（{len(shares)} 条） · {HEAT_FORMULA}")
-    with st.expander("🎬 上传视频到分享区（mp4 / webm，≤100MB）"):
+    with st.expander("📤 上传分享（文本 / 图片 / 文件 / 视频）"):
         st.caption(
-            "视频会存进 data/videos，用 st.video 播放；确认后会展示在分享区和你的个人主页，并显示浏览数。"
+            "图片 png/jpg/jpeg/gif/webp/bmp ≤10MB；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB。"
+            "确认后会写入分享表，图片/文件/视频存进 data/share_uploads。"
         )
-        show_video_upload_form(user)
+        show_share_upload_form(user)
     if not shares:
         st.info("没有找到分享。" if keyword else "还没有公开分享。")
     elif sort_mode == "类热度区":
@@ -3244,18 +3409,35 @@ def show_share_confirmation(user):
     """在上传分享数据前显示只有「确认」「取消」两个按钮的确认框。"""
     pending_record = st.session_state.get("pending_share_record")
     pending_video = st.session_state.get("pending_video_share")
-    if pending_record is None and pending_video is None:
+    pending_upload = st.session_state.get("pending_upload_share")
+    if pending_record is None and pending_video is None and pending_upload is None:
         return
     with st.container(border=True):
         st.warning(SHARE_CONFIRM_TEXT)
         if pending_record is not None:
             st.caption(f"待分享资料：记录 #{pending_record}")
+        elif pending_upload is not None:
+            upload_name = pending_upload.get("filename") or "无附件"
+            st.caption(
+                f"待分享{TYPE_NAMES.get(pending_upload.get('kind'), '内容')}："
+                f"{pending_upload.get('title', '')}（{upload_name}）"
+            )
         elif pending_video:
             st.caption(f"待分享视频：{pending_video.get('title', '')}")
         col_yes, col_no = st.columns(2)
         if col_yes.button("确认", key="share_confirm_yes"):
             if pending_record is not None:
                 ok, message = create_share(user["id"], pending_record)
+            elif pending_upload is not None:
+                ok, message = create_uploaded_share(
+                    user["id"],
+                    pending_upload.get("kind", ""),
+                    pending_upload.get("title", ""),
+                    pending_upload.get("content", ""),
+                    pending_upload.get("filename", ""),
+                    pending_upload.get("data", b""),
+                    pending_upload.get("tags", ""),
+                )
             else:
                 ok, message = create_video_share(
                     user["id"],
@@ -3266,17 +3448,70 @@ def show_share_confirmation(user):
                 )
             st.session_state.pop("pending_share_record", None)
             st.session_state.pop("pending_video_share", None)
-            if ok and pending_video is not None:
+            st.session_state.pop("pending_upload_share", None)
+            if ok and pending_record is None and pending_upload is None and pending_video is not None:
                 st.session_state.video_upload_version = (
                     st.session_state.get("video_upload_version", 0) + 1
+                )
+            if ok and pending_upload is not None:
+                st.session_state.share_upload_version = (
+                    st.session_state.get("share_upload_version", 0) + 1
                 )
             st.session_state.flash = ("success" if ok else "warning", message)
             st.rerun()
         if col_no.button("取消", key="share_confirm_no"):
             st.session_state.pop("pending_share_record", None)
             st.session_state.pop("pending_video_share", None)
+            st.session_state.pop("pending_upload_share", None)
             st.session_state.flash = ("info", SHARE_UNAVAILABLE_TEXT)
             st.rerun()
+
+
+def show_share_upload_form(user):
+    """画出统一的分享上传表单，提交后先进入待确认状态，不直接写库。"""
+    version = st.session_state.get("share_upload_version", 0)
+    with st.form(f"share_upload_form_{version}", enter_to_submit=False):
+        kind_label = st.selectbox(
+            "分享类型",
+            ["文本", "图片", "文件", "视频"],
+            key=f"share_upload_kind_{version}",
+        )
+        title = st.text_input(
+            "标题（必填，≤60 字）", key=f"share_upload_title_{version}"
+        )
+        content = st.text_area(
+            "正文（文本必填；图片 / 文件 / 视频可填说明）",
+            key=f"share_upload_content_{version}",
+            height=110,
+        )
+        tags = st.text_input("标签（可选，用逗号分隔）", key=f"share_upload_tags_{version}")
+        upload = st.file_uploader(
+            "选择图片 / 文件 / 视频（文本分享不用选）",
+            key=f"share_upload_file_{version}",
+            help="图片 ≤10MB：png/jpg/jpeg/gif/webp/bmp；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB。",
+        )
+        clicked = st.form_submit_button("分享")
+    if not clicked:
+        return
+    kind = {"文本": "text", "图片": "image", "文件": "file", "视频": "video"}[kind_label]
+    problem = validate_share_upload(kind, title, content, upload)
+    if problem:
+        st.warning(problem)
+        return
+    tags_text = ", ".join(split_list(tags))
+    blocked = contains_blocked(" ".join((title.strip(), (content or "").strip(), tags_text)))
+    if blocked:
+        st.warning(f"内容包含不当关键词「{blocked}」，不能发布。")
+        return
+    st.session_state.pending_upload_share = {
+        "kind": kind,
+        "title": title.strip(),
+        "content": (content or "").strip(),
+        "tags": tags_text,
+        "filename": upload.name if upload is not None else "",
+        "data": upload.getvalue() if upload is not None else b"",
+    }
+    st.rerun()
 
 
 def show_video_upload_form(user):
