@@ -123,33 +123,34 @@ netsh advfirewall firewall add rule name="拾知 8501" dir=in action=allow proto
 - 可选 AI：设置里填 DeepSeek API Key 和模型名（默认 `deepseek-flash`），存 `localStorage`；点「AI 整理」用 `fetch("https://api.deepseek.com/chat/completions")`，要求只返回 JSON `{title, summary, tags}`；成功填回字段，没 Key、网络失败或解析失败会**退回本地关键词规则**并提示。Key 只保存在当前浏览器，仅随 AI 整理直接发给 DeepSeek；不会回显在页面、不会写入导出 JSON、不给其它服务器。
 - 设置（主题色、字号、Key、模型）存 `localStorage`；Key 输入框 type=password，保存后清空输入框，只显示“已保存（不回显）”。默认黑色主题 + 中号字。
 - **数据只在当前浏览器 IndexedDB**：换手机、换浏览器、清缓存、清站点数据都会丢；只有「导出 JSON 备份」能拿去另一台设备恢复。它和电脑 Streamlit 本机版的数据**完全不互通**。
-- 页面底部/README 写的 URL：**https://luo-yun-yan.github.io/acquire-knowledge/web/**
+- 已上线地址（已实际在浏览器打开确认）：**https://luo-yun-yan.github.io/acquire-knowledge/web/**
 
-### 部署 GitHub Pages（最后点选需你自己在 GitHub 网页做）
+### GitHub Pages 部署记录（已上线）
 
-已把 `web/` 推到仓库 `main` 分支。部署步骤：
+`web/` 已推到仓库 `main` 分支；Pages 已启用（source `main` / `/(root)`，legacy build），最新构建 `built`，Actions 的 `pages build and deployment` 为 `completed / success`。以后重新启用/迁移时可参考：
 
 1. 打开 https://github.com/Luo-Yun-Yan/acquire-knowledge
 2. **Settings** → 左侧 **Pages** → **Build and deployment** → Source 选 **Deploy from a branch**
 3. Branch 选 **main**，Folder 选 **/ (root)**（GitHub Pages 界面通常只提供 `/ (root)` 或 `/docs`，没有单独 `/web` 选项）。本项目的 `web/index.html` 在根目录下的 `web/`，选 root 后就会得到 `https://luo-yun-yan.github.io/acquire-knowledge/web/`。
 4. 点 **Save**，等几分钟（Actions 里的 `pages build and deployment` 变绿），用手机 Chrome/Edge 打开 https://luo-yun-yan.github.io/acquire-knowledge/web/ 。
 
-需要你手动确认/点击的清单：登录 GitHub → 该仓库 **Settings → Pages** → 选 **main / (root)** → **Save**（若你看到的界面确实允许选 `main / web`，就选它，最终地址相同）；等 Pages 部署完成；如浏览器仍缓存旧版，强刷一次。
+本次已通过 GitHub API 启用并验证，无需再手动点 Save；如以后换了仓库，按上面步骤重新选择即可。
 
-## 八、GitHub 与 Streamlit Community Cloud 部署
+## 八、GitHub 与 Streamlit Community Cloud 部署（已上线）
 
 - 公开仓库：https://github.com/Luo-Yun-Yan/acquire-knowledge ，分支 **main**，`app.py` 在仓库根目录。
+- **Streamlit Community Cloud 已上线地址**：https://acquire-knowledge-otv2j6ev63yr9kwtrqorss.streamlit.app （已用浏览器实际打开：显示「拾知 · Streamlit」登录/注册页）。
 - 只推送代码与文档：**不推** `data.db`、`data/`（上传文件/头像/视频）、`*.log`、`.venv/`、`__pycache__/`、`.streamlit/secrets.toml`、`.backup/`、`.tmp/`、含 API Key 的文件；`.gitignore` 已排除这些。`.streamlit/config.toml` 不含 Key，可以推送。
 - 推前检查：`requirements.txt` 已写齐 streamlit/requests/rapidocr_onnxruntime；`app.py` 用 `Path(__file__)` 定位，`init_db()` 自动创建 `data` 子目录，不依赖 `D:\ai-study-box\.venv` 的路径。`web/` 不需要后端，直接是静态文件。
 
-### Streamlit Community Cloud 步骤（最后点选需你自己在网页做）
+### Streamlit Community Cloud 部署记录（已上线）
 
 1. 打开 https://share.streamlit.io ，点 **Sign in with GitHub**（若出现授权页面则确认授权）。
 2. 点 **New app**（Create app）。
 3. Repository 选 `Luo-Yun-Yan/acquire-knowledge`；Branch 选 `main`；Main file path 填 `app.py`。
 4. 点 **Deploy**，等待依赖安装/构建完成；打开分配的 `*.streamlit.app` 地址。
 
-需要你手动确认/点击的清单：登录 share.streamlit.io → 用 GitHub 登录并授权 → New app → 选仓库 `Luo-Yun-Yan/acquire-knowledge` → 分支 `main` → main file path `app.py` → Deploy。
+本次已用本机浏览器已登录的 GitHub 会话完成 GCM 登录、share.streamlit.io 的 GitHub 授权和 Deploy；以后重新部署可按上面步骤。
 
 > 说明：Streamlit Community Cloud 运行的是云端副本，数据会写在云端实例的临时磁盘，不保证持久化且可能重置；不要在上面的公开演示里放敏感个人资料。本机 `D:\ai-study-box\data.db` 的数据不会自动同步到云端；`web/` 静态版的数据也不互通。本机版仍然默认本地运行。
 
