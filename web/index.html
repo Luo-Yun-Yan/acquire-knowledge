@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="black" data-font="medium">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="description" content="拾知网页版：数据只存在手机浏览器 IndexedDB 中的本地资料库。">
+  <title>拾知 · 网页版</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">拾</span>
+      <div>
+        <h1>拾知 · 网页版</h1>
+        <p>离线资料库 · 数据只在这台浏览器的 IndexedDB</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <p class="intro">手机不靠电脑也能用：添加文字、图片、文件或视频，搜索、筛选、备份都在本机浏览器完成。</p>
+
+    <details class="panel" id="addPanel">
+      <summary>➕ 添加一条资料</summary>
+      <div class="panel-inner">
+        <form id="addForm" autocomplete="off">
+          <label class="field"><span>类型</span>
+            <select id="itemType">
+              <option value="text">文本</option>
+              <option value="image">图片</option>
+              <option value="file">文件</option>
+              <option value="video">视频</option>
+            </select>
+          </label>
+          <label class="field"><span>标题（必填）</span>
+            <input id="itemTitle" type="text" maxlength="100" required>
+          </label>
+          <label class="field"><span>标签（用逗号分隔，可留空）</span>
+            <input id="itemTags" type="text" placeholder="例如：课程, 作业">
+          </label>
+          <label class="field"><span>摘要（可选）</span>
+            <input id="itemSummary" type="text" maxlength="500">
+          </label>
+          <label class="field"><span>正文 / 说明</span>
+            <textarea id="itemContent" rows="5" placeholder="文本资料的正文；图片、文件或视频也可以写说明。"></textarea>
+          </label>
+          <label class="field" id="fileField" hidden><span>选择文件</span>
+            <input id="itemFile" type="file">
+          </label>
+          <div class="actions">
+            <button type="button" id="localOrganizeBtn" class="secondary">本地整理</button>
+            <button type="button" id="aiOrganizeBtn" class="secondary">✨ AI 整理</button>
+            <button type="submit" class="primary">添加资料</button>
+          </div>
+          <p class="hint">AI 整理需要先在下方「设置」里填 DeepSeek API Key；没有 Key 或 AI 失败会自动退回本地关键词规则。</p>
+        </form>
+      </div>
+    </details>
+
+    <section class="panel" id="recordsPanel" aria-label="资料列表">
+      <div class="section-title-row"><h2>我的资料</h2><span class="badge" id="countBadge">0 条</span></div>
+      <div class="search-row">
+        <input id="searchInput" type="search" placeholder="搜索标题、正文、标签" aria-label="搜索标题、正文、标签">
+        <select id="tagFilter" aria-label="按标签筛选">
+          <option value="">全部标签</option>
+        </select>
+      </div>
+      <div id="emptyState" class="empty" hidden>还没有资料，先添加一条吧。</div>
+      <div id="itemList" class="list"></div>
+      <div class="backup-actions">
+        <button type="button" id="exportBackupBtn" class="secondary">⬇ 导出 JSON 备份</button>
+        <label class="import-label">⬆ 导入 JSON备份
+          <input id="importBackupInput" type="file" accept=".json,application/json">
+        </label>
+      </div>
+      <p class="hint">数据只存在当前浏览器的 IndexedDB。换手机、清缓存或清站点数据都会丢，只有导出 JSON 才能备份。</p>
+    </section>
+
+    <details class="panel" id="settingsPanel">
+      <summary>⚙️ 设置</summary>
+      <div class="panel-inner">
+        <form id="settingsForm" autocomplete="off">
+          <div class="grid-two">
+            <label class="field"><span>主题颜色</span>
+              <select id="themeSelect">
+                <option value="black">黑色</option>
+                <option value="white">白色</option>
+                <option value="blue">蓝色</option>
+                <option value="green">绿色</option>
+              </select>
+            </label>
+            <label class="field"><span>字体大小</span>
+              <select id="fontSelect">
+                <option value="small">小</option>
+                <option value="medium">中</option>
+                <option value="large">大</option>
+              </select>
+            </label>
+          </div>
+          <hr class="divider">
+          <label class="field"><span>DeepSeek API Key（只保存在这个浏览器）</span>
+            <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+          </label>
+          <p class="hint" id="apiKeyState">还没有保存 API Key。</p>
+          <label class="field"><span>模型名</span>
+            <input id="modelInput" type="text" value="deepseek-flash" spellcheck="false">
+          </label>
+          <p class="hint">Key 只保存在本机浏览器 localStorage，不会显示在页面、导出 JSON 或发给本应用的任何服务器；点「AI 整理」时会直接发给你填写的 DeepSeek 接口。留空 API Key 表示不修改已保存的值。</p>
+          <div class="actions"><button type="submit" class="primary">保存设置</button></div>
+        </form>
+      </div>
+    </details>
+
+    <p class="footer-note">手机脱离电脑使用时打开这个网页版（可部署 GitHub Pages）；它和电脑上的 Streamlit 本机版数据不互通。</p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

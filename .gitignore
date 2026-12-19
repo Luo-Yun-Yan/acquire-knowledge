@@ -1,0 +1,33 @@
+# 本机个人数据、上传内容、密钥和运行产物，禁止提交到公开仓库
+data/
+data.db
+data.db-*
+*.sqlite
+*.sqlite3
+.backup/
+.tmp/
+*.log
+.venv/
+__pycache__/
+*.py[cod]
+.build/
+build/
+dist/
+*.spec
+*.exe
+
+# 含密钥的文件
+.streamlit/secrets.toml
+.env
+.env.*
+*apikey*
+*api_key*
+*secret*
+*.key
+*.pem
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

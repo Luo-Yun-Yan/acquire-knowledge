@@ -1,0 +1,3868 @@
+"""整理学习资料的本地小工具。"""
+
+import base64
+import hashlib
+import html
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import requests
+import streamlit as st
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = BASE_DIR / "data.db"
+FILES_DIR = BASE_DIR / "data" / "files"
+AVATARS_DIR = BASE_DIR / "data" / "avatars"
+VIDEOS_DIR = BASE_DIR / "data" / "videos"
+TYPE_NAMES = {"text": "文本", "image": "图片", "file": "文件", "video": "视频"}
+AI_URL = "https://api.deepseek.com/chat/completions"
+AI_MODEL = "deepseek-flash"
+DEFAULT_CHANNEL_NAME = "DeepSeek"
+DEFAULT_CHANNEL_BASE_URL = "https://api.deepseek.com"
+DEFAULT_CHANNEL_MODEL = "deepseek-flash"
+API_TYPE_LABELS = {"deepseek": "DeepSeek", "openai": "其他 OpenAI 兼容接口"}
+API_LABEL_TO_TYPE = {label: kind for kind, label in API_TYPE_LABELS.items()}
+LOCAL_USERNAME = "local"
+LOCAL_PASSWORD = "local1234"
+PBKDF2_ROUNDS = 200_000
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,20}$")
+MODULES_PATH = BASE_DIR / "modules.json"
+APP_ICON = BASE_DIR / "icon.png"
+DEFAULT_MODULES = {"ocr": False}
+OCR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+OCR_MISSING = "未安装 OCR 依赖，运行 pip install rapidocr_onnxruntime"
+_OCR_ENGINE = None
+
+FEEDBACK_KINDS = ["功能建议", "问题反馈", "其他"]
+FEEDBACK_STATUSES = ["未处理", "已处理"]
+FEEDBACK_TITLE_MAX = 50
+FEEDBACK_CONTENT_MAX = 1000
+APK_URL = ""
+APK_PENDING_TEXT = "安卓版正在准备中，暂时请用手机浏览器打开网页版并添加到主屏幕"
+
+DEFAULT_TAGS = [
+    ("课程", "放课表、上课安排、课程通知", "课表,上课,课程,通知"),
+    ("作业", "放作业要求、截止时间、提交方式", "作业,要求,截止,提交"),
+    ("知识点", "放概念、定义、公式、定理", "概念,定义,公式,定理"),
+    ("报错", "放程序报错、错误信息", "报错,错误,异常,error,exception,traceback"),
+    ("其他", "放不属于以上几类的其他学习资料", ""),
+]
+BLOCKED_WORDS = [
+    "暴力", "杀人", "砍人", "殴打", "绑架", "炸弹", "枪支",
+    "色情", "裸体", "裸聊", "强奸", "嫖娼", "约炮",
+    "赌博", "博彩", "赌球", "六合彩", "百家乐", "下注",
+    "毒品", "吸毒", "贩毒", "冰毒", "海洛因", "大麻",
+    "诈骗", "刷单", "洗钱", "冒充客服", "钓鱼网站",
+]
+REPORT_TYPE_NAMES = {
+    "share": "分享",
+    "share_comment": "分享评论",
+    "post": "帖子",
+    "post_comment": "帖子评论",
+}
+HEAT_FORMULA = "热度 = 浏览 + 点赞×2 + 收藏×3 + 评论×2"
+VIDEO_MAX_BYTES = 100 * 1024 * 1024
+SHARE_CONFIRM_TEXT = (
+    "本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，"
+    "用于在分享区公开展示。是否确认？"
+)
+SHARE_UNAVAILABLE_TEXT = "目前此功能还在规划，使用时间待定"
+DEFAULT_THEME = "black"
+DEFAULT_FONT_SIZE = "medium"
+THEME_LABELS = {"black": "黑", "white": "白", "blue": "蓝", "green": "绿"}
+THEME_LABEL_TO_KEY = {label: key for key, label in THEME_LABELS.items()}
+FONT_SIZE_LABELS = {"small": "小", "medium": "中", "large": "大"}
+FONT_SIZE_LABEL_TO_KEY = {label: key for key, label in FONT_SIZE_LABELS.items()}
+FONT_SIZE_PX = {"small": 14, "medium": 16, "large": 19}
+THEME_COLORS = {
+    "black": {
+        "bg": "#0f1115", "panel": "#171c24", "sidebar": "#121821", "text": "#f5f7fa",
+        "muted": "#b8c4d4", "border": "#3b485c", "primary": "#60a5fa",
+        "primary_fg": "#0b1220", "input": "#111827", "button": "#243244",
+        "button_fg": "#f5f7fa", "scheme": "dark",
+    },
+    "white": {
+        "bg": "#ffffff", "panel": "#f8fafc", "sidebar": "#f3f4f6", "text": "#111827",
+        "muted": "#4b5563", "border": "#cbd5e1", "primary": "#2563eb",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#e5e7eb",
+        "button_fg": "#111827", "scheme": "light",
+    },
+    "blue": {
+        "bg": "#eaf3ff", "panel": "#ffffff", "sidebar": "#dbeafe", "text": "#0b2545",
+        "muted": "#31557c", "border": "#94b8de", "primary": "#1d4ed8",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#dbeafe",
+        "button_fg": "#0b2545", "scheme": "light",
+    },
+    "green": {
+        "bg": "#edf8f0", "panel": "#ffffff", "sidebar": "#d1fae5", "text": "#11351f",
+        "muted": "#3e6650", "border": "#86c9a1", "primary": "#15803d",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#d1fae5",
+        "button_fg": "#11351f", "scheme": "light",
+    },
+}
+
+USAGE_TEXT = r"""
+## 📚 资料库
+- **位置**：左侧导航「我的资料」。
+- **作用**：保存、搜索、筛选和管理当前登录账号自己的学习资料。
+- **用法**：在添加资料区填标题、摘要、标签，粘贴文本或上传图片/文件；可以先用「自动整理」或「AI 整理」回填，再点「保存」。下方列表可以搜索、按标签筛选、导出 Markdown、分享或删除。
+- **注意**：标题和内容至少填一项；文本和普通上传请二选一。你只能看到和修改自己的资料。删除资料时会删除原文件和 OCR 原图；已经公开的分享副本是独立副本。开启 OCR 后，识别文字会回填到正文，原图副本记在 `records.source_image`。
+
+## 🏷️ 标签管理
+- **位置**：「我的资料」→「🏷️ 标签管理」展开区。
+- **作用**：自己定义类别（标签）、说明和关键词；这些标签也用于规则整理和思维导图分类。
+- **用法**：填新标签名、说明、关键词（逗号分隔），点「新增标签」；已有标签可以改说明/关键词后保存。删除标签要在「确认删除 / 取消」中确认。
+- **注意**：删除标签不会删除资料，只会从资料上摘掉这个标签，该资料在导图中会归到「未分类」。标签名在同一个账号下不能重复。
+
+## 🪄 自动整理
+- **位置**：「我的资料」→ 添加资料区 →「自动整理」。
+- **作用**：用本地关键词规则，根据你的标签关键词推荐标题、摘要和标签。
+- **用法**：在「粘贴文本」输入内容，点「自动整理」，查看回填的标题、摘要、标签和命中理由；可以继续修改，再点「保存」。
+- **注意**：自动整理只是填表，不会自动保存到数据库。它是本地关键词规则，不理解上下文；没有命中关键词就没有推荐标签。
+
+## 🤖 AI 整理
+- **位置**：「我的资料」→ 添加资料区 →「AI 整理」；模型在「设置」→「模型与 API」里配置。
+- **作用**：用当前账号选中的 API 渠道（DeepSeek 或其他 OpenAI 兼容接口）生成标题、摘要和标签。
+- **用法**：先到「设置」新增渠道、填 API Key 并点「测试连接」，把要用的渠道设为当前使用；回到「我的资料」输入文本后点「AI 整理」。
+- **注意**：按钮始终显示，但没配置渠道、没填 Key、网络不通、Key 错、模型名错、超时或返回格式不对时会提示原因，并自动退回「自动整理」的本地规则结果。AI 只回填输入框，点「保存」才入库；标签只会从你已有标签里选。
+
+## 🧠 思维导图
+- **位置**：左侧导航「思维导图」。
+- **作用**：把当前账号的资料按「标签 → 二级分组 → 标题」建成树形大纲。
+- **用法**：打开就自动生成；点「导出 .md」或「导出 .html」下载树形图。
+- **注意**：每次打开都从 `data.db` 重建，不需要选记录/标签或点重新生成。一级是标签；二级优先用记录的其他有效标签，其次用命中关键词，没有就用「未分类」。最近 24 小时新增的叶子标题前带「新」，HTML 中会变红。没有有效标签的记录归一级「未分类」。导出文件名带时间戳，不会写回旧导图文件。
+
+## 🌐 分享区
+- **位置**：左侧导航「分享区」。
+- **作用**：不用搜索也能浏览其他用户公开分享的资料/视频，并进行点赞、收藏、关注作者、评论、转发链接等互动。
+- **用法**：顶部可切换「总热度区」「类热度区」「最新」，也可以输入关键词搜索。卡片上点「👍 点赞」「⭐ 收藏」「关注作者」「转发分享链接」「写评论」「举报」；自己的分享有「取消分享」。分享区顶部还能上传视频（mp4/webm，≤100MB，存 `data/videos`），用 `st.video` 播放并显示浏览数。
+- **注意**：热度公式 = 浏览 + 点赞×2 + 收藏×3 + 评论×2。总热度区按这个公式从高到低排；类热度区按标签分类，类别名按该类总热度排序，类内分享也按热度排；最新按发布时间倒序。浏览数每个浏览器会话每条分享计一次。作者取消分享/删除内容时，会删掉评论、点赞、收藏记录和文件副本；关注是账号级，不会因为删一条分享而取消。
+- **分享前确认**：点「分享」会先出现确认框：「本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，用于在分享区公开展示。是否确认？」按钮只有「确认」「取消」。只有点「确认」才写入分享表；点「取消」不写入、不报错，并显示「目前此功能还在规划，使用时间待定」。未确认前分享功能不可用。
+
+## 🏠 个人主页
+- **位置**：左侧导航「个人主页」。
+- **作用**：查看自己或别人的主页信息、发布的帖子、分享的资料和上传的视频。
+- **用法**：顶部「查看谁的主页」切换用户；在自己的主页可以「写点什么」发帖（可带一张图片）、评论或删除自己的内容；也可以展开「上传视频到个人主页」上传 mp4/webm（≤100MB）。在别人的主页或分享卡片上可以点「关注作者」。
+- **注意**：主页显示上传的头像（没有头像显示用户名首字色块）。视频完整存 `data/videos`，确认分享后同时展示在个人主页和分享区。别人的帖子不能删除，但可以举报。
+
+## 🧰 功能运行
+- **位置**：左侧导航「功能运行」。
+- **作用**：集中使用悬浮窗、图片转文字、翻译和链接总结四个工具。
+- **用法**：
+  - **悬浮窗**：按页面上显示的 `desktop.py` 命令启动，或双击项目根目录的 `拾知悬浮窗.exe`；点「复制启动命令」复制命令。它和主程序共用同一个 `data.db`。
+  - **图片转文字**：上传 png/jpg/jpeg/webp 且 ≤5MB 的图片，点「识别图片文字」用 RapidOCR 识别；识别文字可以修改，点「自动整理并保存」用现有规则填标题/摘要/标签并保存。
+  - **翻译**：输入文字，目标语言默认「中文」，点「翻译」；结果可修改，点「存进资料库」保存。
+  - **链接总结**：粘贴公开网页链接，点「抓取并总结」；结果摘要和要点可修改，点「保存为一条资料」，来源记在 `records.source_url`。
+- **注意**：翻译和链接总结都走当前 API 渠道；失败会提示并退回原文/本地规则摘要，不崩。链接总结只抓公开 HTML 页面，拒绝本机/内网地址，不模拟登录、不下载视频、不绕过付费，抓取超时 15 秒；网页变了或取不到正文会有提示。
+
+## ⚙️ 设置
+- **位置**：左侧导航「设置」，包含「个人头像」和「模型与 API」两个区块。
+- **作用**：管理多个 API 渠道和头像。
+- **用法**：「模型与 API」里可以新增渠道，填名称、类型（DeepSeek / 其他 OpenAI 兼容接口）、API 地址（Base URL）、模型名、API Key；展开已有渠道可改信息、保存、设为当前使用或删除。点「测试连接」会用当前渠道发「你好」，成功显示模型回复，失败显示原因。「个人头像」上传 png/jpg（≤2MB）后点「保存头像」。
+- **注意**：每个账号默认有一个 DeepSeek 渠道，Base URL 为 `https://api.deepseek.com`，模型为 `deepseek-flash`；必须填 API Key 才能调用。API Key 只存在本机数据库、密码框输入，永远不显示明文、不写日志、不导出到 Markdown；编辑时 Key 留空表示不修改。渠道选择按账号存进 `data.db`。
+
+## 👤 账号
+- **位置**：首页未登录时的「登录 / 注册」页，以及左侧边栏。
+- **作用**：注册、登录、退出账号，隔离每个账号的私有资料。
+- **用法**：用户名 2–20 个字符，可以用字母、数字、汉字、下划线（不能纯空白、不能重名）；密码至少 8 位且同时包含字母和数字。注册后登录；侧边栏可退出，退出要再点「确认退出」。
+- **注意**：密码只存随机盐 + PBKDF2-HMAC-SHA256 哈希，不存明文。未登录看不到私有数据；别人知道你的资料 id 也取不到。默认旧账号 `local` 的初始密码是 `local1234` 且是管理员，仅用于本地接管旧数据，别在公网使用默认密码。
+## 📱 手机怎么访问
+- **同一 WiFi**：电脑和手机连同一个 WiFi；如果校园网/公司网有设备隔离，就让手机开热点、电脑连手机热点。
+- **启动**：在电脑双击 `手机访问.bat`，或在项目目录运行 `.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501`。脚本会打印本机局域网 IPv4 与网址。
+- **手机打开**：手机浏览器打开 `http://<电脑IP>:8501`（例如 http://192.168.1.20:8501）；首次 Windows 防火墙弹窗请在「专用网络」点允许。
+- **添加到主屏幕**：Chrome/Edge 菜单 →「添加到主屏幕」。
+- **注意**：手机用 4G/5G 流量访问不了这个局域网地址；电脑睡眠会断开；本机版不通过公网暴露，外网访问只能内网穿透（cloudflared）或部署到服务器，本版不做。
+- **脱离电脑**：手机脱离电脑用走网页版（GitHub Pages）：https://luo-yun-yan.github.io/acquire-knowledge/web/ ，它跟本机版数据不互通。网页版的数据只在当前浏览器的 IndexedDB；换手机、清缓存、清站点数据都会丢，只有导出 JSON 能备份。
+- **安卓版**：设置页的「下载安卓版」目前显示准备中提示；APK_URL 为空，不自动下载、不后台推送。
+
+## 🎨 外观
+- **位置**：「设置」→「🎨 外观」。
+- **作用**：选择主题颜色（黑、白、蓝、绿）和字体大小（小、中、大）。
+- **用法**：选好后点「保存外观」。默认黑色主题 + 中号字，按账号存进 `users` 表，登录和刷新自动套用。
+- **注意**：用注入 CSS 实现，不改 `.streamlit/config.toml` 的全局主题；每个账号的偏好相互隔离。
+
+## 💬 意见反馈
+- **位置**：左侧导航「意见反馈」；设置页底部可以「导出我的反馈」txt。
+- **作用**：向维护者提交功能建议、问题反馈或其他意见，只保存在本机 `data.db`，不联网不发邮件。
+- **用法**：选必填类型，填标题（≤50 字）、内容（≤1000 字）、联系方式（选填）和是否匿名，点「提交反馈」。普通用户看自己的反馈和状态；管理员看全部并可改「未处理/已处理」、写管理员备注。
+- **注意**：匿名反馈在列表和详情不显示用户名；联系方式只给管理员看，用户导出自己的反馈时不包含联系方式。空内容或超长会提示不能提交，提交成功会清空表单。
+
+"""
+
+
+def split_list(value):
+    """把逗号分隔的文本拆成去空白、去重后的列表。"""
+    items = []
+    for item in (value or "").replace("，", ",").split(","):
+        item = item.strip()
+        if item and item not in items:
+            items.append(item)
+    return items
+
+
+def load_modules():
+    """读取 modules.json 的模块开关，缺失或损坏时回退为全部关闭。"""
+    modules = dict(DEFAULT_MODULES)
+    try:
+        loaded = json.loads(MODULES_PATH.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            modules.update(loaded)
+            modules["ocr"] = bool(modules.get("ocr", False))
+    except (OSError, ValueError, TypeError):
+        pass
+    return modules
+
+
+def save_modules(modules):
+    """把模块开关写回 modules.json，成功返回 True。"""
+    try:
+        MODULES_PATH.write_text(
+            json.dumps(modules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return True
+    except OSError:
+        return False
+
+
+def appearance_css(theme=None, font_size=None):
+    """返回按账号主题色和字体大小生成的注入 CSS，不修改 config.toml。"""
+    theme_key = theme if theme in THEME_COLORS else DEFAULT_THEME
+    size_key = font_size if font_size in FONT_SIZE_PX else DEFAULT_FONT_SIZE
+    color = THEME_COLORS[theme_key]
+    px = FONT_SIZE_PX[size_key]
+    return f"""<style>
+:root, .stApp {{
+  --primary-color: {color['primary']};
+  --background-color: {color['bg']};
+  --secondary-background-color: {color['panel']};
+  --text-color: {color['text']};
+}}
+html {{ font-size: {px}px !important; }}
+html, body, .stApp, [data-testid="stAppViewContainer"] {{ background-color: {color['bg']} !important; color: {color['text']} !important; font-size: {px}px !important; }}
+[data-testid="stHeader"] {{ background-color: {color['bg']} !important; }}
+[data-testid="stSidebar"] {{ background-color: {color['sidebar']} !important; border-right: 1px solid {color['border']} !important; }}
+[data-testid="stSidebar"] > div:first-child {{ background-color: {color['sidebar']} !important; }}
+[data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{ color: {color['text']} !important; }}
+[data-testid="stCaptionContainer"], .stApp small {{ color: {color['muted']} !important; }}
+.stApp a {{ color: {color['primary']} !important; }}
+.stApp input, .stApp textarea, .stApp [contenteditable="true"], .stApp [data-baseweb="input"] > div, .stApp [data-baseweb="textarea"] > div, .stApp [data-baseweb="select"] > div {{ background-color: {color['input']} !important; color: {color['text']} !important; border-color: {color['border']} !important; }}
+.stApp [data-baseweb="select"] * {{ color: {color['text']} !important; }}
+.stApp [data-baseweb="menu"] {{ background-color: {color['panel']} !important; color: {color['text']} !important; }}
+.stApp [data-testid="stFileUploaderDropzone"] {{ background-color: {color['input']} !important; color: {color['text']} !important; border-color: {color['border']} !important; }}
+.stApp .stButton > button, .stApp .stDownloadButton > button, .stApp .stFormSubmitButton > button, .stApp .stLinkButton > a {{ background-color: {color['button']} !important; color: {color['button_fg']} !important; border: 1px solid {color['border']} !important; }}
+.stApp .stButton > button:hover, .stApp .stDownloadButton > button:hover, .stApp .stFormSubmitButton > button:hover, .stApp .stLinkButton > a:hover {{ background-color: {color['primary']} !important; color: {color['primary_fg']} !important; }}
+.stApp button[kind="primary"] {{ background-color: {color['primary']} !important; color: {color['primary_fg']} !important; border-color: {color['primary']} !important; }}
+.stApp [data-testid="stAlert"], .stApp [data-testid="stAlertContainer"] {{ background-color: {color['panel']} !important; color: {color['text']} !important; border: 1px solid {color['border']} !important; }}
+.stApp [data-testid="stAlert"] *, .stApp [data-testid="stAlertContainer"] * {{ color: {color['text']} !important; }}
+.stApp [data-testid="stExpander"] details {{ background-color: {color['panel']} !important; border-color: {color['border']} !important; }}
+.stApp [data-baseweb="tab-list"] {{ background-color: {color['panel']} !important; }}
+.stApp [data-baseweb="tab"] {{ color: {color['muted']} !important; }}
+.stApp [aria-selected="true"] {{ color: {color['text']} !important; }}
+.stApp [data-baseweb="tab-highlight"] {{ background-color: {color['primary']} !important; }}
+.stApp label, .stApp input, .stApp textarea, .stApp button, .stApp select {{ font-size: {px}px !important; }}
+</style>"""
+
+
+def save_appearance(user_id, theme, font_size):
+    """把账号的主题色和字体大小存进 users 表，无效值回退默认。"""
+    theme = theme if theme in THEME_COLORS else DEFAULT_THEME
+    font_size = font_size if font_size in FONT_SIZE_PX else DEFAULT_FONT_SIZE
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(
+            "UPDATE users SET theme = ?, font_size = ? WHERE id = ?",
+            (theme, font_size, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def apply_appearance(user=None):
+    """按当前账号的 theme/font_size 注入 CSS；未设置用黑色主题、中号字。"""
+    theme = user.get("theme") if isinstance(user, dict) else DEFAULT_THEME
+    font_size = user.get("font_size") if isinstance(user, dict) else DEFAULT_FONT_SIZE
+    st.markdown(appearance_css(theme, font_size), unsafe_allow_html=True)
+
+
+def load_ocr_engine():
+    """延迟加载 RapidOCR 引擎，未装或加载失败时返回 None 和提示。"""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is not None:
+        return _OCR_ENGINE, ""
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        _OCR_ENGINE = RapidOCR()
+    except Exception:
+        _OCR_ENGINE = None
+        return None, OCR_MISSING
+    return _OCR_ENGINE, ""
+
+
+def recognize_image(image_bytes):
+    """识别图片字节里的文字，返回文字和错误提示，不把异常抛给用户。"""
+    engine, error = load_ocr_engine()
+    if engine is None:
+        return "", error
+    try:
+        output = engine(image_bytes)
+        raw = output[0] if isinstance(output, tuple) else output
+        if raw is None:
+            return "", ""
+        if hasattr(raw, "txts"):
+            texts = [str(item).strip() for item in raw.txts if str(item).strip()]
+            return "\n".join(texts), ""
+        texts = []
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                text = item[1]
+            elif isinstance(item, dict):
+                text = item.get("txt") or item.get("text") or ""
+            else:
+                text = ""
+            if isinstance(text, str) and text.strip():
+                texts.append(text.strip())
+        return "\n".join(texts), ""
+    except Exception:
+        return "", "OCR 识别失败，请换一张清晰的图片后重试。"
+
+
+def validate_ocr_upload(upload):
+    """校验 OCR 图片的类型、大小和非空，返回错误提示或空字符串。"""
+    if upload is None:
+        return "请先上传一张图片。"
+    suffix = Path(upload.name or "").suffix.lower().lstrip(".")
+    if suffix not in ("png", "jpg", "jpeg", "webp"):
+        return "只支持 png / jpg / jpeg / webp 图片。"
+    data = upload.getvalue()
+    if not data:
+        return "图片文件是空的，请换一张。"
+    if len(data) > OCR_MAX_BYTES:
+        return "图片不能超过 5MB。"
+    return ""
+
+
+def hash_password(password, salt):
+    """用 PBKDF2-HMAC-SHA256 计算加盐密码哈希。"""
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ROUNDS
+    ).hex()
+
+
+def validate_username(username):
+    """校验用户名格式，合法返回空字符串，否则返回提示。"""
+    if not USERNAME_PATTERN.fullmatch(username or ""):
+        return "用户名需为 2–20 个字符，可用字母、数字、汉字或下划线。"
+    return ""
+
+
+def validate_password(password):
+    """校验密码至少 8 位且同时包含字母和数字。"""
+    if len(password or "") < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        return "密码至少 8 位，且同时包含字母和数字。"
+    return ""
+
+
+def insert_user(conn, username, password, is_admin=0, seed=True):
+    """在给定连接中插入用户并可选预置默认标签，返回新用户 id。"""
+    salt = secrets.token_hex(16)
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor = conn.execute(
+        "INSERT INTO users (username, password_hash, salt, is_admin, created_at) VALUES (?, ?, ?, ?, ?)",
+        (username, hash_password(password, salt), salt, int(is_admin), created_at),
+    )
+    user_id = cursor.lastrowid
+    if seed:
+        conn.executemany(
+            "INSERT OR IGNORE INTO tags (user_id, name, description, keywords) VALUES (?, ?, ?, ?)",
+            [(user_id, name, description, keywords) for name, description, keywords in DEFAULT_TAGS],
+        )
+    return user_id
+
+
+def create_user(username, password, is_admin=0):
+    """注册新用户并预置默认标签，输入不合法时抛出 ValueError。"""
+    username = (username or "").strip()
+    error = validate_username(username) or validate_password(password or "")
+    if error:
+        raise ValueError(error)
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+        if exists:
+            raise ValueError("用户名已被注册。")
+        user_id = insert_user(conn, username, password, is_admin=is_admin)
+        ensure_default_channel(conn, user_id)
+        conn.commit()
+    return user_id
+
+
+def login_user(username, password):
+    """校验用户名和密码，成功返回用户字典，否则返回 None。"""
+    username = (username or "").strip()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    if row is None:
+        return None
+    if secrets.compare_digest(row["password_hash"], hash_password(password or "", row["salt"])):
+        return dict(row)
+    return None
+
+
+def get_user(user_id):
+    """按 id 返回用户字典，不存在时返回 None。"""
+    if user_id is None:
+        return None
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def ensure_default_channel(conn, user_id):
+    """确保账号至少有一个默认 DeepSeek 渠道，并让当前渠道保持有效。"""
+    channel = conn.execute(
+        "SELECT id FROM api_channels WHERE user_id = ? ORDER BY id LIMIT 1", (user_id,)
+    ).fetchone()
+    if channel is None:
+        created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cursor = conn.execute(
+            "INSERT INTO api_channels "
+            "(user_id, name, kind, base_url, model, api_key, created_at) "
+            "VALUES (?, ?, ?, ?, ?, '', ?)",
+            (
+                user_id,
+                DEFAULT_CHANNEL_NAME,
+                "deepseek",
+                DEFAULT_CHANNEL_BASE_URL,
+                DEFAULT_CHANNEL_MODEL,
+                created_at,
+            ),
+        )
+        channel_id = cursor.lastrowid
+    else:
+        channel_id = channel[0]
+    row = conn.execute("SELECT current_channel_id FROM users WHERE id = ?", (user_id,)).fetchone()
+    current_id = row[0] if row else 0
+    valid = None
+    if current_id:
+        valid = conn.execute(
+            "SELECT 1 FROM api_channels WHERE id = ? AND user_id = ?", (current_id, user_id)
+        ).fetchone()
+    if valid is None:
+        conn.execute("UPDATE users SET current_channel_id = ? WHERE id = ?", (channel_id, user_id))
+
+
+def seed_default_channels(conn):
+    """给还没有 API 渠道的每个用户补一个预置 DeepSeek 渠道。"""
+    for row in conn.execute("SELECT id FROM users ORDER BY id").fetchall():
+        ensure_default_channel(conn, row[0])
+
+
+def list_channels(user_id):
+    """返回账号的渠道列表，不包含 API Key 明文，只带是否已填写标记。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT c.id, c.user_id, c.name, c.kind, c.base_url, c.model, c.created_at, "
+            "CASE WHEN c.api_key != '' THEN 1 ELSE 0 END AS has_key, "
+            "CASE WHEN c.id = COALESCE(u.current_channel_id, 0) THEN 1 ELSE 0 END AS is_current "
+            "FROM api_channels c JOIN users u ON u.id = c.user_id "
+            "WHERE c.user_id = ? ORDER BY c.id",
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_channel(channel_id, user_id=None):
+    """按 id 返回渠道完整记录，仅供内部发起请求或编辑时使用。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        if user_id is None:
+            row = conn.execute("SELECT * FROM api_channels WHERE id = ?", (channel_id,)).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM api_channels WHERE id = ? AND user_id = ?",
+                (channel_id, user_id),
+            ).fetchone()
+    return dict(row) if row else None
+
+
+def get_current_channel(user_id):
+    """返回账号当前选中的 API 渠道完整记录，没有则返回 None。"""
+    if user_id is None:
+        return None
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT c.* FROM api_channels c JOIN users u ON u.id = c.user_id "
+            "WHERE u.id = ? AND u.current_channel_id = c.id",
+            (user_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def channel_api_url(base_url):
+    """把 Base URL 规范成 OpenAI 兼容的 chat/completions 地址。"""
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return ""
+    if url.endswith("/chat/completions"):
+        return url
+    return url + "/chat/completions"
+
+
+def channel_chat(channel, messages, timeout=30, max_tokens=None, response_format=None):
+    """向指定渠道发消息，返回回复文本和原因；任何失败都不抛异常。"""
+    if not channel:
+        return "", "还没有可用的 API 渠道。"
+    api_key = (channel.get("api_key") or "").strip()
+    if not api_key:
+        return "", "当前渠道还没有填写 API Key。"
+    url = channel_api_url(channel.get("base_url") or "")
+    if not url:
+        return "", "当前渠道的 API 地址为空。"
+    payload = {
+        "model": (channel.get("model") or "").strip(),
+        "messages": messages,
+        "stream": False,
+    }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    if response_format is not None:
+        payload["response_format"] = response_format
+    try:
+        response = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=timeout,
+        )
+    except requests.Timeout:
+        return "", "网络不通：请求超时。"
+    except requests.ConnectionError:
+        return "", "网络不通：连不上 API 地址。"
+    except requests.RequestException:
+        return "", "网络请求失败，请检查 API 地址。"
+    if response.status_code >= 400:
+        status = response.status_code
+        if status in (401, 403):
+            return "", "API Key 错误或没有权限。"
+        if status == 404:
+            return "", "模型名不对，或者 API 地址/接口路径不对。"
+        if status == 429:
+            return "", "请求太频繁或额度不足。"
+        if status == 400:
+            if "model" in (response.text or "").lower():
+                return "", "模型名不对。"
+            return "", "请求参数有误，可能是模型名不对。"
+        return "", f"API 返回错误（HTTP {status}）。"
+    try:
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+    except Exception:
+        return "", "API 返回内容解析失败。"
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    if not isinstance(content, str) or not content.strip():
+        return "", "API 返回了空回复。"
+    return content.strip(), ""
+
+
+def add_channel(user_id, name, kind, base_url, model, api_key):
+    """新增一个 API 渠道并返回 id；参数不合法时抛出 ValueError。"""
+    name = (name or "").strip()
+    base_url = (base_url or "").strip()
+    model = (model or "").strip()
+    if not name or not base_url or not model:
+        raise ValueError("渠道名称、API 地址和模型名都要填写。")
+    if kind not in API_TYPE_LABELS:
+        raise ValueError("渠道类型不正确。")
+    if not base_url.startswith(("http://", "https://")):
+        raise ValueError("API 地址需以 http:// 或 https:// 开头。")
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM api_channels WHERE user_id = ? AND lower(name) = lower(?)",
+            (user_id, name),
+        ).fetchone()
+        if exists:
+            raise ValueError("渠道名称已存在。")
+        cursor = conn.execute(
+            "INSERT INTO api_channels "
+            "(user_id, name, kind, base_url, model, api_key, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id,
+                name,
+                kind,
+                base_url,
+                model,
+                (api_key or "").strip(),
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            ),
+        )
+        channel_id = cursor.lastrowid
+        row = conn.execute("SELECT current_channel_id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None or not row[0]:
+            conn.execute("UPDATE users SET current_channel_id = ? WHERE id = ?", (channel_id, user_id))
+        conn.commit()
+    return channel_id
+
+
+def update_channel(user_id, channel_id, name, kind, base_url, model, api_key=None):
+    """编辑自己的渠道；API Key 留空表示保持原 Key 不变。"""
+    name = (name or "").strip()
+    base_url = (base_url or "").strip()
+    model = (model or "").strip()
+    if not name or not base_url or not model:
+        raise ValueError("渠道名称、API 地址和模型名都要填写。")
+    if kind not in API_TYPE_LABELS:
+        raise ValueError("渠道类型不正确。")
+    if not base_url.startswith(("http://", "https://")):
+        raise ValueError("API 地址需以 http:// 或 https:// 开头。")
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        owned = conn.execute(
+            "SELECT 1 FROM api_channels WHERE id = ? AND user_id = ?", (channel_id, user_id)
+        ).fetchone()
+        if owned is None:
+            raise ValueError("渠道不存在。")
+        duplicate = conn.execute(
+            "SELECT 1 FROM api_channels WHERE user_id = ? AND lower(name) = lower(?) AND id != ?",
+            (user_id, name, channel_id),
+        ).fetchone()
+        if duplicate:
+            raise ValueError("渠道名称已存在。")
+        conn.execute(
+            "UPDATE api_channels SET name = ?, kind = ?, base_url = ?, model = ? "
+            "WHERE id = ? AND user_id = ?",
+            (name, kind, base_url, model, channel_id, user_id),
+        )
+        if api_key is not None and api_key.strip():
+            conn.execute(
+                "UPDATE api_channels SET api_key = ? WHERE id = ? AND user_id = ?",
+                (api_key.strip(), channel_id, user_id),
+            )
+        conn.commit()
+
+
+def delete_channel(user_id, channel_id):
+    """删除自己的渠道；若删的是当前渠道，自动选择剩余的第一个渠道。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        owned = conn.execute(
+            "SELECT 1 FROM api_channels WHERE id = ? AND user_id = ?", (channel_id, user_id)
+        ).fetchone()
+        if owned is None:
+            return False
+        conn.execute("DELETE FROM api_channels WHERE id = ? AND user_id = ?", (channel_id, user_id))
+        row = conn.execute("SELECT current_channel_id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is not None and row[0] == channel_id:
+            first = conn.execute(
+                "SELECT id FROM api_channels WHERE user_id = ? ORDER BY id LIMIT 1", (user_id,)
+            ).fetchone()
+            conn.execute(
+                "UPDATE users SET current_channel_id = ? WHERE id = ?",
+                (first[0] if first else 0, user_id),
+            )
+        conn.commit()
+    return True
+
+
+def set_current_channel(user_id, channel_id):
+    """把自己的一个渠道设为当前使用，成功返回 True。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM api_channels WHERE id = ? AND user_id = ?", (channel_id, user_id)
+        ).fetchone()
+        if row is None:
+            return False
+        conn.execute("UPDATE users SET current_channel_id = ? WHERE id = ?", (channel_id, user_id))
+        conn.commit()
+    return True
+
+
+def init_db():
+    """初始化用户、标签和记录表，并把旧版数据迁移给 local 账号。"""
+    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+    VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        old_labels = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'labels'"
+        ).fetchone() is not None
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tags (
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                keywords TEXT NOT NULL DEFAULT '',
+                UNIQUE(user_id, name)
+            )
+            """
+        )
+        user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+        if "avatar_path" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN avatar_path TEXT NOT NULL DEFAULT ''")
+        if "current_channel_id" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN current_channel_id INTEGER NOT NULL DEFAULT 0")
+        if "theme" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'black'")
+        if "font_size" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN font_size TEXT NOT NULL DEFAULT 'medium'")
+        local = conn.execute("SELECT id FROM users WHERE username = ?", (LOCAL_USERNAME,)).fetchone()
+        if local is None:
+            local_id = insert_user(conn, LOCAL_USERNAME, LOCAL_PASSWORD, is_admin=1, seed=not old_labels)
+        else:
+            local_id = local[0]
+        if old_labels:
+            old = conn.execute("SELECT name, description, keywords FROM labels ORDER BY rowid").fetchall()
+            conn.executemany(
+                "INSERT OR IGNORE INTO tags (user_id, name, description, keywords) VALUES (?, ?, ?, ?)",
+                [(local_id, row[0], row[1], row[2]) for row in old],
+            )
+            conn.execute("DROP TABLE labels")
+        had_records = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'records'"
+        ).fetchone() is not None
+        if not had_records:
+            conn.execute(
+                """
+                CREATE TABLE records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    type TEXT NOT NULL CHECK (type IN ('text', 'image', 'file', 'video')),
+                    content TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    tags TEXT NOT NULL DEFAULT '',
+                    summary TEXT NOT NULL DEFAULT '',
+                    source_image TEXT NOT NULL DEFAULT '',
+                    source_url TEXT NOT NULL DEFAULT '',
+                    hidden INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
+        else:
+            migrate_records(conn, local_id)
+            migrate_records_video(conn)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS shares (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                record_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                type TEXT NOT NULL DEFAULT 'text',
+                created_at TEXT NOT NULL,
+                likes INTEGER NOT NULL DEFAULT 0,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(user_id, record_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                share_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        share_cols = [row[1] for row in conn.execute("PRAGMA table_info(shares)")]
+        if "views" not in share_cols:
+            conn.execute("ALTER TABLE shares ADD COLUMN views INTEGER NOT NULL DEFAULT 0")
+        if "favorites" not in share_cols:
+            conn.execute("ALTER TABLE shares ADD COLUMN favorites INTEGER NOT NULL DEFAULT 0")
+        if "owner_hidden" not in share_cols:
+            conn.execute("ALTER TABLE shares ADD COLUMN owner_hidden INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS share_favorites (
+                share_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(share_id, user_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS follows (
+                follower_id INTEGER NOT NULL,
+                author_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(follower_id, author_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS share_likes (
+                share_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                UNIQUE(share_id, user_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS api_channels (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'deepseek',
+                base_url TEXT NOT NULL,
+                model TEXT NOT NULL,
+                api_key TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                image_path TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS post_comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                post_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_type TEXT NOT NULL,
+                target_id INTEGER NOT NULL,
+                reporter_id INTEGER NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                contact TEXT NOT NULL DEFAULT '',
+                anonymous INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT '未处理',
+                admin_note TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        feedback_cols = [row[1] for row in conn.execute("PRAGMA table_info(feedback)")]
+        if "admin_note" not in feedback_cols:
+            conn.execute("ALTER TABLE feedback ADD COLUMN admin_note TEXT NOT NULL DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_records_user ON records(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tags_user ON tags(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_api_channels_user ON api_channels(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_comments_share ON comments(share_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_share_favorites_share ON share_favorites(share_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_follows_author ON follows(author_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id)")
+        seed_default_channels(conn)
+        conn.commit()
+
+
+def migrate_records(conn, local_id):
+    """给旧 records 表补列，并把还没归属的记录交给 local 账号。"""
+    cols = [row[1] for row in conn.execute("PRAGMA table_info(records)")]
+    if "tags" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+        conn.execute("UPDATE records SET tags = category")
+    if "summary" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+        conn.execute("UPDATE records SET summary = substr(content, 1, 60) WHERE type = 'text'")
+    if "user_id" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
+    if "source_image" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN source_image TEXT NOT NULL DEFAULT ''")
+    if "source_url" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+    if "hidden" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE records SET user_id = ? WHERE user_id IS NULL OR user_id = 0", (local_id,))
+
+
+def migrate_records_video(conn):
+    """旧 records 的 CHECK 不含 video 时重建表（保留全部列和 id），并确保 hidden 列存在。"""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'records'"
+    ).fetchone()
+    sql = row[0] if row and row[0] else ""
+    if "'video'" not in sql:
+        old_cols = [item[1] for item in conn.execute("PRAGMA table_info(records)")]
+        conn.execute("ALTER TABLE records RENAME TO records_old")
+        conn.execute(
+            """
+            CREATE TABLE records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                type TEXT NOT NULL CHECK (type IN ('text', 'image', 'file', 'video')),
+                content TEXT NOT NULL,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                summary TEXT NOT NULL DEFAULT '',
+                source_image TEXT NOT NULL DEFAULT '',
+                source_url TEXT NOT NULL DEFAULT '',
+                hidden INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        wanted = [
+            "id", "user_id", "type", "content", "title", "category", "created_at",
+            "tags", "summary", "source_image", "source_url", "hidden",
+        ]
+        common = [name for name in wanted if name in old_cols]
+        columns = ", ".join(common)
+        conn.execute(f"INSERT INTO records ({columns}) SELECT {columns} FROM records_old")
+        conn.execute("DROP TABLE records_old")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_records_user ON records(user_id)")
+    cols = [item[1] for item in conn.execute("PRAGMA table_info(records)")]
+    if "hidden" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+
+
+def get_tags(user_id):
+    """按创建顺序返回指定用户的全部标签。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT name, description, keywords FROM tags WHERE user_id = ? ORDER BY rowid",
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_tag(user_id, name, description, keywords):
+    """为指定用户新增标签，名称重复时由数据库报错。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "INSERT INTO tags (user_id, name, description, keywords) VALUES (?, ?, ?, ?)",
+            (user_id, name.strip(), description.strip(), ",".join(split_list(keywords))),
+        )
+        conn.commit()
+
+
+def update_tag(user_id, name, description, keywords):
+    """按名称更新指定用户标签的说明和关键词。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "UPDATE tags SET description = ?, keywords = ? WHERE user_id = ? AND name = ?",
+            (description.strip(), ",".join(split_list(keywords)), user_id, name),
+        )
+        conn.commit()
+
+
+def delete_tag(user_id, name):
+    """删除指定用户的标签并从他的记录中去掉它，记录本身保留。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("DELETE FROM tags WHERE user_id = ? AND name = ?", (user_id, name))
+        records = conn.execute(
+            "SELECT id, tags FROM records WHERE user_id = ? ORDER BY id", (user_id,)
+        ).fetchall()
+        for record_id, tags in records:
+            tag_list = split_list(tags)
+            if name in tag_list:
+                tag_list = [tag for tag in tag_list if tag != name]
+                conn.execute(
+                    "UPDATE records SET tags = ?, category = ? WHERE id = ? AND user_id = ?",
+                    (",".join(tag_list), tag_list[0] if tag_list else "", record_id, user_id),
+                )
+        conn.commit()
+
+
+def add_record(user_id, record_type, content, title, tags, summary="", source_image="", source_url=""):
+    """为指定用户存入一条带标签、摘要、可选原图和来源链接的记录并返回它的 id。"""
+    if isinstance(tags, str) or tags is None:
+        tag_list = split_list(tags)
+    else:
+        tag_list = [str(tag).strip() for tag in tags if str(tag).strip()]
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(
+            "INSERT INTO records (user_id, type, content, title, category, created_at, tags, summary, "
+            "source_image, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id,
+                record_type,
+                content,
+                title,
+                tag_list[0] if tag_list else "",
+                created_at,
+                ",".join(tag_list),
+                (summary or "").strip(),
+                source_image or "",
+                source_url or "",
+            ),
+        )
+        conn.commit()
+        return cursor.lastrowid
+
+
+def list_records(user_id):
+    """按创建时间倒序返回指定用户的全部记录。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM records WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def search_records(user_id, keyword, label=None):
+    """按关键词模糊匹配指定用户的标题、正文、标签，并可按标签筛选。"""
+    pattern = f"%{keyword}%"
+    sql = (
+        "SELECT * FROM records WHERE user_id = ? "
+        "AND (title LIKE ? OR content LIKE ? OR tags LIKE ?)"
+    )
+    params = [user_id, pattern, pattern, pattern]
+    if label:
+        sql += " AND instr(',' || tags || ',', ?) > 0"
+        params.append(f",{label},")
+    sql += " ORDER BY created_at DESC, id DESC"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_record(user_id, record_id):
+    """删除当前用户的一条记录及其原文件/OCR 原图，不属于该用户则不动并返回 False。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        row = conn.execute(
+            "SELECT type, content, source_image FROM records WHERE id = ? AND user_id = ?",
+            (record_id, user_id),
+        ).fetchone()
+        if row is None:
+            return False
+        conn.execute("DELETE FROM records WHERE id = ? AND user_id = ?", (record_id, user_id))
+        conn.commit()
+    paths = []
+    if row[0] in ("image", "file"):
+        paths.append((FILES_DIR, row[1]))
+    elif row[0] == "video":
+        paths.append((VIDEOS_DIR, row[1]))
+    if row[2]:
+        paths.append((FILES_DIR, row[2]))
+    for directory, value in paths:
+        (directory / Path(value).name).unlink(missing_ok=True)
+    return True
+
+
+def copy_upload(upload):
+    """把上传的文件复制进 data/files 并返回相对路径和类型。"""
+    record_type = "image" if (upload.type or "").startswith("image/") else "file"
+    filename = f"{uuid4().hex}_{Path(upload.name).name}"
+    FILES_DIR.mkdir(parents=True, exist_ok=True)
+    (FILES_DIR / filename).write_bytes(upload.getvalue())
+    return (Path("data") / "files" / filename).as_posix(), record_type
+
+
+def copy_video_upload(upload):
+    """把上传的视频保存到 data/videos，返回相对路径。"""
+    filename = f"{uuid4().hex}_{Path(upload.name).name}"
+    VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+    (VIDEOS_DIR / filename).write_bytes(upload.getvalue())
+    return (Path("data") / "videos" / filename).as_posix()
+
+
+def set_record_hidden(user_id, record_id, hidden):
+    """隐藏或取消隐藏自己的资料；只改 hidden 标记，不删除数据。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(
+            "UPDATE records SET hidden = ? WHERE id = ? AND user_id = ?",
+            (1 if hidden else 0, record_id, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def organize(text, user_id=None):
+    """用指定用户的本地关键词规则整理文本，返回标题、摘要、标签和命中词。"""
+    clean = (text or "").strip()
+    uid = user_id if user_id is not None else st.session_state.get("user_id")
+    parts = [part.strip() for part in re.split(r"[。？！\n]", clean) if part.strip()]
+    title = (parts[0] if parts else clean)[:20]
+    scored = []
+    tags = get_tags(uid) if uid else []
+    for label in tags:
+        keywords = split_list(label["keywords"])
+        hits = [word for word in keywords if word.lower() in clean.lower()]
+        if hits:
+            scored.append((len(hits), label["name"], hits))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    chosen = scored[:2]
+    return {
+        "title": title,
+        "summary": clean[:60],
+        "tags": [item[1] for item in chosen],
+        "hits": [word for item in chosen for word in item[2]],
+    }
+
+
+def has_api_key(user_id=None):
+    """返回当前账号选中的 API 渠道是否已填写 API Key。"""
+    uid = user_id if user_id is not None else st.session_state.get("user_id")
+    channel = get_current_channel(uid) if uid else None
+    return bool(channel and (channel.get("api_key") or "").strip())
+
+
+def organize_with_ai(text, user_id=None):
+    """用当前账号选中的 API 渠道整理文本，失败返回空结果和原因。"""
+    uid = user_id if user_id is not None else st.session_state.get("user_id")
+    channel = get_current_channel(uid) if uid else None
+    if not channel:
+        return None, "还没有可用的 API 渠道"
+    labels = get_tags(uid) if uid else []
+    names = [label["name"] for label in labels]
+    label_text = "；".join(
+        f"{label['name']}（说明：{label['description']}；关键词：{label['keywords']}）"
+        for label in labels
+    )
+    prompt = (
+        "请整理下面的学习资料文本，只返回一个 JSON 对象，不要输出其他文字。"
+        'JSON 格式为：{"title":"...","summary":"...","tags":["..."]}。'
+        f"title 不超过 20 字，summary 不超过 60 字；tags 只能从这些已有标签里选，"
+        f"不许新造标签：{names}。标签说明：{label_text}\n\n文本：\n{text}"
+    )
+    content, error = channel_chat(
+        channel,
+        [
+            {"role": "system", "content": "你是学习资料整理助手，只输出合法 JSON。"},
+            {"role": "user", "content": prompt},
+        ],
+        timeout=30,
+        response_format={"type": "json_object"},
+    )
+    if error:
+        return None, error
+    try:
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.strip("`").strip()
+            if content.lower().startswith("json"):
+                content = content[4:].strip()
+        data = json.loads(content)
+        title, summary, tags = data["title"], data["summary"], data["tags"]
+        if not isinstance(title, str) or not isinstance(summary, str) or not isinstance(tags, list):
+            raise ValueError("返回字段类型不对")
+        valid_tags = []
+        for tag in tags:
+            if isinstance(tag, str) and tag in names and tag not in valid_tags:
+                valid_tags.append(tag)
+        return {"title": title.strip()[:20], "summary": summary.strip()[:60], "tags": valid_tags}, ""
+    except Exception:
+        return None, "AI 返回解析失败"
+
+
+def translate_text(text, target_language, user_id):
+    """用当前账号选中的 API 渠道翻译文字，返回译文和原因。"""
+    text = (text or "").strip()
+    target = (target_language or "").strip() or "中文"
+    if not text:
+        return "", "请先输入需要翻译的文字。"
+    channel = get_current_channel(user_id)
+    prompt = f"请把下面文字翻译成{target}，只输出译文，不要解释。\n\n{text}"
+    return channel_chat(
+        channel,
+        [
+            {"role": "system", "content": "你是翻译助手，只输出翻译后的文字。"},
+            {"role": "user", "content": prompt},
+        ],
+        timeout=30,
+    )
+
+
+def validate_public_url(url):
+    """校验是否公开 http(s) 网页地址，拒绝本机和内网地址。"""
+    text = (url or "").strip()
+    if not text:
+        return "请先粘贴一个公开网页链接。"
+    if len(text) > 2048:
+        return "链接太长，请粘贴单个网页链接。"
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return "链接格式不正确。"
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return "只支持 http:// 或 https:// 开头的公开网页链接。"
+    host = parsed.hostname.lower().strip(".")
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return "只抓取公开网页，不能访问本机或内网地址。"
+    try:
+        literal_ip = ipaddress.ip_address(host)
+    except ValueError:
+        literal_ip = None
+    if literal_ip is not None:
+        addresses = [str(literal_ip)]
+    else:
+        try:
+            addresses = [info[4][0] for info in socket.getaddrinfo(host, None)]
+        except OSError:
+            addresses = []
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        if (
+            ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+        ):
+            return "只抓取公开网页，不能访问本机或内网地址。"
+    return ""
+
+
+def extract_page_content(html_text, url=""):
+    """从 HTML 提取标题和正文纯文本，并去掉脚本、样式和标签。"""
+    raw = html_text or ""
+    title = ""
+    match = re.search(r"<title[^>]*>(.*?)</title>", raw, flags=re.I | re.S)
+    if match:
+        title = html.unescape(re.sub(r"<[^>]+>", " ", match.group(1)))
+        title = re.sub(r"\s+", " ", title).strip()
+    body_match = re.search(r"<body[^>]*>(.*?)</body>", raw, flags=re.I | re.S)
+    body_source = body_match.group(1) if body_match else raw
+    cleaned = re.sub(
+        r"<(script|style|noscript|svg|template)[^>]*>.*?</\1\s*>",
+        " ", body_source, flags=re.I | re.S,
+    )
+    cleaned = re.sub(r"<!--.*?-->", " ", cleaned, flags=re.S)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not title:
+        title = cleaned[:50] or url or "网页总结"
+    return title[:100], cleaned[:20000]
+
+
+def fetch_public_page(url):
+    """用 requests 逐次抓取公开网页（15 秒超时），返回标题正文或错误提示。"""
+    problem = validate_public_url(url)
+    if problem:
+        return None, problem
+    try:
+        response = requests.get(
+            url.strip(),
+            timeout=15,
+            allow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ShiZhi/1.0)"},
+        )
+    except requests.Timeout:
+        return None, "抓取超时（15 秒），请稍后重试。"
+    except requests.ConnectionError:
+        return None, "网络不通，抓取网页失败。"
+    except requests.RequestException:
+        return None, "网页抓取失败，请检查链接或网络。"
+    if response.status_code >= 400:
+        return None, f"网页返回错误（HTTP {response.status_code}）。"
+    final_url = response.url or url.strip()
+    redirect_problem = validate_public_url(final_url)
+    if redirect_problem:
+        return None, redirect_problem
+    content_type = (response.headers.get("Content-Type") or "").lower()
+    if content_type and "html" not in content_type:
+        return None, "只支持公开的 HTML 网页，不下载视频或文件。"
+    raw = (response.text or "")[:2_000_000]
+    title, body = extract_page_content(raw, final_url)
+    if len(body) < 20:
+        return None, "网页正文太少，无法总结。"
+    return {"url": final_url, "title": title, "text": body}, ""
+
+
+def local_link_summary(text):
+    """AI 不可用时用前几句正文生成本地规则摘要和要点。"""
+    clean = re.sub(r"\s+", " ", (text or "")).strip()
+    sentences = [
+        part.strip() for part in re.split(r"(?<=[。！？.!?])\s*", clean) if part.strip()
+    ]
+    summary = " ".join(sentences[:2])[:200] if sentences else clean[:200]
+    points = [sentence[:160] for sentence in sentences[:3]]
+    return {"summary": summary, "points": points}
+
+
+def ai_summarize_link(user_id, url, title, text):
+    """用当前 API 渠道把网页标题和正文总结为摘要与要点。"""
+    channel = get_current_channel(user_id)
+    if not channel:
+        return None, "还没有可用的 API 渠道。"
+    prompt = (
+        "请总结下面这个公开网页，只返回一个 JSON 对象，不要输出其他文字。"
+        '格式：{"summary":"摘要","points":["要点1","要点2"]}。'
+        "用中文写，summary 不超过 120 字，points 3–5 条。\n\n"
+        f"链接：{url}\n标题：{title}\n正文：\n{(text or '')[:6000]}"
+    )
+    content, error = channel_chat(
+        channel,
+        [
+            {"role": "system", "content": "你是网页摘要助手，只输出合法 JSON。"},
+            {"role": "user", "content": prompt},
+        ],
+        timeout=30,
+        response_format={"type": "json_object"},
+    )
+    if error:
+        return None, error
+    try:
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.strip("`").strip()
+            if content.lower().startswith("json"):
+                content = content[4:].strip()
+        data = json.loads(content)
+        summary = str(data.get("summary") or "").strip()
+        raw_points = data.get("points") or []
+        if isinstance(raw_points, str):
+            raw_points = [raw_points]
+        points = [str(point).strip() for point in raw_points if str(point).strip()][:5]
+        if not summary and points:
+            summary = points[0]
+        if not summary:
+            raise ValueError("摘要为空")
+        return {"summary": summary[:500], "points": points}, ""
+    except Exception:
+        return None, "AI 摘要解析失败"
+
+
+def copy_text_to_clipboard(text):
+    """把文本写入 Windows 剪贴板，成功返回 True，失败不抛异常。"""
+    try:
+        script = "Set-Clipboard -Value @'\n" + text + "\n'@"
+        encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            capture_output=True,
+            timeout=15,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def add_feedback(user_id, kind, title, content, contact="", anonymous=False):
+    """校验并保存一条意见反馈，返回是否成功和提示；失败不抛异常。"""
+    kind = (kind or "").strip()
+    title = (title or "").strip()
+    content = (content or "").strip()
+    contact = (contact or "").strip()
+    if kind not in FEEDBACK_KINDS:
+        return False, "请选择反馈类型。"
+    if not title:
+        return False, "请填写反馈标题。"
+    if len(title) > FEEDBACK_TITLE_MAX:
+        return False, f"反馈标题不能超过 {FEEDBACK_TITLE_MAX} 个字。"
+    if not content:
+        return False, "请填写反馈内容。"
+    if len(content) > FEEDBACK_CONTENT_MAX:
+        return False, f"反馈内容不能超过 {FEEDBACK_CONTENT_MAX} 个字。"
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            conn.execute(
+                "INSERT INTO feedback "
+                "(user_id, kind, title, content, contact, anonymous, created_at, status, admin_note) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, '未处理', '')",
+                (user_id, kind, title, content, contact, 1 if anonymous else 0, now_text()),
+            )
+            conn.commit()
+    except sqlite3.Error as exc:
+        return False, f"提交失败：{exc}"
+    return True, "反馈已提交，感谢你的意见！"
+
+
+def list_feedback(viewer_id, is_admin=False):
+    """返回管理员可见的全部反馈，或普通用户自己的反馈；匿名不返回用户名。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        sql = (
+            "SELECT f.*, CASE WHEN f.anonymous = 1 THEN '' ELSE u.username END AS username "
+            "FROM feedback f LEFT JOIN users u ON u.id = f.user_id "
+        )
+        if is_admin:
+            rows = conn.execute(sql + "ORDER BY f.created_at DESC, f.id DESC").fetchall()
+        else:
+            rows = conn.execute(
+                sql + "WHERE f.user_id = ? ORDER BY f.created_at DESC, f.id DESC", (viewer_id,)
+            ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        if not is_admin:
+            item["contact"] = ""
+        result.append(item)
+    return result
+
+
+def admin_update_feedback(admin_id, feedback_id, status, admin_note):
+    """管理员更新反馈状态和备注，成功返回 True；非管理员不能操作。"""
+    if status not in FEEDBACK_STATUSES:
+        return False
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        admin = conn.execute(
+            "SELECT 1 FROM users WHERE id = ? AND is_admin = 1", (admin_id,)
+        ).fetchone()
+        if admin is None:
+            return False
+        cursor = conn.execute(
+            "UPDATE feedback SET status = ?, admin_note = ? WHERE id = ?",
+            (status, (admin_note or "").strip(), feedback_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def export_my_feedback_txt(user_id):
+    """把当前用户自己的反馈和状态导出为纯文本，不包含联系方式。"""
+    items = list_feedback(user_id, is_admin=False)
+    lines = ["拾知 - 我的意见反馈", f"导出时间：{now_text()}", f"共 {len(items)} 条", ""]
+    for item in items:
+        lines.extend([
+            f"#{item['id']} [{item['kind']}] {item['title']}",
+            f"提交时间：{item['created_at']}",
+            f"状态：{item['status']}",
+            f"匿名：{'是' if item['anonymous'] else '否'}",
+            f"内容：{item['content']}",
+        ])
+        if item.get("admin_note"):
+            lines.append(f"管理员备注：{item['admin_note']}")
+        lines.extend(["", "-" * 50, ""])
+    if not items:
+        lines.append("还没有提交过反馈。")
+    return "\n".join(lines)
+
+
+def export_markdown(records):
+    """把记录列表拼成含标题、标签、摘要和正文的 Markdown 文本。"""
+    blocks = []
+    for record in records:
+        tags_text = "、".join(split_list(record["tags"] or "")) or "无"
+        blocks.append(
+            f"# {record['title']}\n\n"
+            f"- 标签：{tags_text}\n"
+            f"- 摘要：{record['summary'] or ''}\n"
+            f"- 来源：{record.get('source_url') or '无'}\n\n"
+            f"## 正文\n\n{record['content']}\n"
+        )
+    return "\n---\n\n".join(blocks)
+
+
+def build_mindmap(user_id, record_id=None, tag=None):
+    """为指定用户按某条记录或某标签下的全部记录生成标签到标题的 Markdown 大纲。"""
+    if record_id is not None:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            conn.row_factory = sqlite3.Row
+            record = conn.execute(
+                "SELECT * FROM records WHERE id = ? AND user_id = ?", (record_id, user_id)
+            ).fetchone()
+        if record is None:
+            return ""
+        lines = [f"# {record['title']}", ""]
+        for tag_name in split_list(record["tags"]) or ["未标签"]:
+            lines += [f"## {tag_name}", f"- {record['title']}", ""]
+        return "\n".join(lines).strip() + "\n"
+    if tag:
+        records = search_records(user_id, "", tag)
+        if not records:
+            return ""
+        lines = [f"# {tag}", ""]
+        for record in records:
+            lines.append(f"- {record['title']}")
+        return "\n".join(lines) + "\n"
+    return ""
+
+
+def mindmap_html(markdown):
+    """把 Markdown 大纲包装成可离线打开的静态 HTML 树形图。"""
+    parts = []
+    in_list = False
+    for raw in markdown.splitlines():
+        line = raw.strip()
+        if line.startswith("- "):
+            if not in_list:
+                parts.append("<ul>")
+                in_list = True
+            title_text = line[2:]
+            css_class = ' class="new"' if title_text.startswith("新 ") else ""
+            parts.append(f"<li{css_class}>{html.escape(title_text)}</li>")
+        else:
+            if in_list:
+                parts.append("</ul>")
+                in_list = False
+            if line.startswith("## "):
+                parts.append(f"<h2>{html.escape(line[3:])}</h2>")
+            elif line.startswith("# "):
+                parts.append(f"<h1>{html.escape(line[2:])}</h1>")
+    if in_list:
+        parts.append("</ul>")
+    body = "\n".join(parts)
+    return (
+        "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+        "<title>学习资料思维导图</title><style>"
+        "body{font-family:'Microsoft YaHei',system-ui,sans-serif;background:#f4f7fc;color:#1f2937;padding:28px;}"
+        ".tree{max-width:860px;margin:auto;background:white;border-radius:16px;padding:24px 32px;"
+        "box-shadow:0 8px 30px rgba(30,64,175,.12);}"
+        "h1{color:#1d4ed8;border-left:8px solid #60a5fa;padding-left:14px;}"
+        "h2{color:#334155;margin-bottom:6px;}"
+        "ul{margin-top:4px;border-left:2px solid #bae6fd;padding-left:26px;}"
+        "li{padding:4px 0;font-size:17px;}"
+        "li.new{color:#b91c1c;font-weight:bold;}"
+        "</style></head><body><div class=\"tree\">\n"
+        + body
+        + "\n</div></body></html>"
+    )
+
+
+def record_is_recent(created_at, hours=24):
+    """判断记录创建时间是否在最近 24 小时内。"""
+    try:
+        created = datetime.strptime(created_at or "", "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return False
+    return 0 <= (datetime.now() - created).total_seconds() <= hours * 3600
+
+
+def pick_second_level(record, top_tag, tags, valid_names):
+    """为记录选二级分组：其他有效标签、命中关键词，没有就用未分类。"""
+    record_tags = split_list(record.get("tags") or "")
+    others = [name for name in record_tags if name != top_tag and name in valid_names]
+    if others:
+        return others[0]
+    text = record.get("title") or ""
+    if record.get("type") == "text":
+        text += " " + (record.get("content") or "")
+    lower_text = text.lower()
+    ordered = []
+    if top_tag in valid_names:
+        ordered = [tag for tag in tags if tag["name"] == top_tag]
+    ordered += [tag for tag in tags if tag["name"] != top_tag]
+    for tag in ordered:
+        for word in split_list(tag.get("keywords") or ""):
+            if word.lower() in lower_text:
+                return word
+    return "未分类"
+
+
+def build_dynamic_mindmap(user_id):
+    """每次从数据库重建「标签→二级标签或关键词→标题」的 Markdown 导图。"""
+    records = list_records(user_id)
+    tags = get_tags(user_id)
+    valid_names = {tag["name"] for tag in tags}
+    lines = []
+    for top_tag in tags:
+        groups = {}
+        for record in records:
+            if top_tag["name"] not in split_list(record.get("tags") or ""):
+                continue
+            second = pick_second_level(record, top_tag["name"], tags, valid_names)
+            prefix = "新 " if record_is_recent(record.get("created_at")) else ""
+            groups.setdefault(second, []).append(prefix + str(record.get("title") or "无标题"))
+        if not groups:
+            continue
+        lines.append(f"# {top_tag['name']}")
+        for second, titles in groups.items():
+            lines.append(f"## {second}")
+            for title in titles:
+                lines.append(f"- {title}")
+    unmatched = [
+        record for record in records
+        if not any(name in valid_names for name in split_list(record.get("tags") or ""))
+    ]
+    if unmatched:
+        groups = {}
+        for record in unmatched:
+            second = pick_second_level(record, None, tags, valid_names)
+            prefix = "新 " if record_is_recent(record.get("created_at")) else ""
+            groups.setdefault(second, []).append(prefix + str(record.get("title") or "无标题"))
+        lines.append("# 未分类")
+        for second, titles in groups.items():
+            lines.append(f"## {second}")
+            for title in titles:
+                lines.append(f"- {title}")
+    if not lines:
+        return ""
+    return "\n".join(lines) + "\n"
+
+
+def now_text():
+    """返回当前本地时间字符串。"""
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def contains_blocked(text):
+    """检查文本是否命中本地审核关键词，命中返回该词，否则返回空字符串。"""
+    lower_text = (text or "").lower()
+    for word in BLOCKED_WORDS:
+        if word.lower() in lower_text:
+            return word
+    return ""
+
+
+def list_users():
+    """返回全部用户的 id、用户名、头像路径和管理员标记。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT id, username, is_admin, avatar_path FROM users ORDER BY id"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def avatar_color(username):
+    """按用户名生成稳定的头像色块颜色。"""
+    palette = ["#e57373", "#f06292", "#ba68c8", "#9575cd", "#7986cb", "#64b5f6",
+               "#4fc3f7", "#4db6ac", "#66bb6a", "#ffb74d", "#ff8a65", "#a1887f"]
+    return palette[hashlib.sha256((username or "").encode("utf-8")).digest()[0] % len(palette)]
+
+
+def validate_avatar_upload(upload):
+    """校验头像图片类型和 2MB 大小，合格返回空字符串，否则返回提示。"""
+    if upload is None:
+        return "请先选择一张头像图片。"
+    if Path(upload.name or "").suffix.lower() not in (".png", ".jpg"):
+        return "头像只支持 png / jpg 图片。"
+    data = upload.getvalue()
+    if not data:
+        return "头像图片是空的，请换一张。"
+    if len(data) > AVATAR_MAX_BYTES:
+        return "头像不能超过 2MB。"
+    return ""
+
+
+def save_avatar(user_id, upload):
+    """把上传的头像保存到 data/avatars 并把路径写入 users.avatar_path。"""
+    problem = validate_avatar_upload(upload)
+    if problem:
+        return False, problem
+    ext = Path(upload.name).suffix.lower()
+    AVATARS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"avatar_{user_id}_{uuid4().hex}{ext}"
+    target = AVATARS_DIR / filename
+    try:
+        target.write_bytes(upload.getvalue())
+        relative = f"data/avatars/{filename}"
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            row = conn.execute("SELECT avatar_path FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                target.unlink(missing_ok=True)
+                return False, "当前用户不存在。"
+            conn.execute("UPDATE users SET avatar_path = ? WHERE id = ?", (relative, user_id))
+            conn.commit()
+        old = (row[0] or "").strip()
+        if old and old != relative:
+            old_path = BASE_DIR / old
+            try:
+                old_path.resolve().relative_to(AVATARS_DIR.resolve())
+                old_path.unlink(missing_ok=True)
+            except (ValueError, OSError):
+                pass
+        return True, "头像已更新。"
+    except OSError:
+        target.unlink(missing_ok=True)
+        return False, "头像保存失败，请检查 data/avatars 是否可写。"
+    except sqlite3.Error:
+        target.unlink(missing_ok=True)
+        return False, "头像保存失败，请稍后重试。"
+
+
+def avatar_html(user_id, size=30):
+    """返回用户头像的 HTML：有头像显示图片，没有则显示用户名首字色块。"""
+    user = get_user(user_id)
+    if not user:
+        return ""
+    username = user.get("username") or "?"
+    initial = (username.strip() or "?")[0].upper()
+    relative = (user.get("avatar_path") or "").strip()
+    if relative:
+        path = BASE_DIR / relative
+        try:
+            data = path.read_bytes()
+            mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+            encoded = base64.b64encode(data).decode("ascii")
+            return (
+                f"<img src='data:{mime};base64,{encoded}' alt='{html.escape(username)} 的头像' "
+                f"style='width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;"
+                "vertical-align:middle;display:inline-block;margin-right:6px;'>"
+            )
+        except OSError:
+            pass
+    color = avatar_color(username)
+    return (
+        f"<span style='display:inline-flex;width:{size}px;height:{size}px;border-radius:50%;"
+        f"background:{color};color:white;align-items:center;justify-content:center;"
+        f"font-size:{max(12, size // 2)}px;font-weight:bold;vertical-align:middle;"
+        f"margin-right:6px;'>{html.escape(initial)}</span>"
+    )
+
+
+def create_share(user_id, record_id):
+    """把自己的资料复制成一条公开分享，返回是否成功和提示。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        record = conn.execute(
+            "SELECT * FROM records WHERE id = ? AND user_id = ?", (record_id, user_id)
+        ).fetchone()
+        if record is None:
+            return False, "找不到这条资料，或它不属于你。"
+        exists = conn.execute(
+            "SELECT 1 FROM shares WHERE user_id = ? AND record_id = ?", (user_id, record_id)
+        ).fetchone()
+        if exists:
+            return False, "这条资料已经分享过了。"
+    blocked = contains_blocked(
+        " ".join(str(record[key] or "") for key in ("title", "summary", "tags", "content"))
+    )
+    if blocked:
+        return False, f"内容包含不当关键词「{blocked}」，不能分享到公开区。"
+    share_content = record["content"]
+    if record["type"] in ("image", "file"):
+        source = BASE_DIR / record["content"]
+        if not source.exists():
+            return False, "原文件不存在，不能分享。"
+        FILES_DIR.mkdir(parents=True, exist_ok=True)
+        copy_name = f"share_{uuid4().hex}_{source.name}"
+        shutil.copy2(source, FILES_DIR / copy_name)
+        share_content = (Path("data") / "files" / copy_name).as_posix()
+    elif record["type"] == "video":
+        source = BASE_DIR / record["content"]
+        if not source.exists():
+            return False, "视频原文件不存在，不能分享。"
+        VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+        copy_name = f"share_{uuid4().hex}_{source.name}"
+        shutil.copy2(source, VIDEOS_DIR / copy_name)
+        share_content = (Path("data") / "videos" / copy_name).as_posix()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "INSERT INTO shares (record_id, user_id, title, summary, tags, content, type, created_at, likes, hidden) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)",
+            (
+                record_id,
+                user_id,
+                record["title"],
+                record["summary"],
+                record["tags"],
+                share_content,
+                record["type"],
+                now_text(),
+            ),
+        )
+        conn.commit()
+    if record["hidden"]:
+        return True, f"已分享「{record['title']}」（该资料当前已隐藏，取消隐藏后别人才可见）。"
+    return True, f"已分享「{record['title']}」。"
+
+
+def cancel_share(user_id, share_id):
+    """取消自己的一条分享，并删除它的评论、点赞和文件副本。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        share = conn.execute(
+            "SELECT * FROM shares WHERE id = ? AND user_id = ?", (share_id, user_id)
+        ).fetchone()
+        if share is None:
+            return False
+        comment_ids = [row[0] for row in conn.execute(
+            "SELECT id FROM comments WHERE share_id = ?", (share_id,)
+        )]
+        conn.execute("DELETE FROM reports WHERE target_type = 'share' AND target_id = ?", (share_id,))
+        for comment_id in comment_ids:
+            conn.execute(
+                "DELETE FROM reports WHERE target_type = 'share_comment' AND target_id = ?", (comment_id,)
+            )
+        conn.execute("DELETE FROM comments WHERE share_id = ?", (share_id,))
+        conn.execute("DELETE FROM share_likes WHERE share_id = ?", (share_id,))
+        conn.execute("DELETE FROM share_favorites WHERE share_id = ?", (share_id,))
+        conn.execute("DELETE FROM shares WHERE id = ? AND user_id = ?", (share_id, user_id))
+        conn.commit()
+    if share["type"] in ("image", "file"):
+        (FILES_DIR / Path(share["content"]).name).unlink(missing_ok=True)
+    elif share["type"] == "video":
+        (VIDEOS_DIR / Path(share["content"]).name).unlink(missing_ok=True)
+    return True
+
+
+def set_share_owner_hidden(user_id, share_id, hidden):
+    """分享作者隐藏或取消隐藏自己的分享；不改管理员 hidden 标记。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(
+            "UPDATE shares SET owner_hidden = ? WHERE id = ? AND user_id = ?",
+            (1 if hidden else 0, share_id, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def list_shares(keyword=""):
+    """按关键词搜索未隐藏的公开分享，匹配标题、正文、标签和作者名。"""
+    pattern = f"%{keyword}%"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT s.*, u.username, COALESCE(r.hidden, 0) AS record_hidden, "
+            "(SELECT COUNT(*) FROM comments c WHERE c.share_id = s.id AND c.hidden = 0) AS comment_count "
+            "FROM shares s JOIN users u ON u.id = s.user_id "
+            "LEFT JOIN records r ON r.id = s.record_id AND r.user_id = s.user_id "
+            "WHERE s.hidden = 0 AND s.owner_hidden = 0 AND COALESCE(r.hidden, 0) = 0 "
+            "AND (s.title LIKE ? OR s.content LIKE ? OR s.tags LIKE ? OR u.username LIKE ?) "
+            "ORDER BY s.created_at DESC, s.id DESC",
+            (pattern, pattern, pattern, pattern),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_user_shares(user_id, include_hidden=False):
+    """返回某用户发布的分享，可选包含已被隐藏的分享。"""
+    sql = (
+        "SELECT s.*, u.username, COALESCE(r.hidden, 0) AS record_hidden, "
+        "(SELECT COUNT(*) FROM comments c WHERE c.share_id = s.id AND c.hidden = 0) AS comment_count "
+        "FROM shares s JOIN users u ON u.id = s.user_id "
+        "LEFT JOIN records r ON r.id = s.record_id AND r.user_id = s.user_id WHERE s.user_id = ?"
+    )
+    if not include_hidden:
+        sql += " AND s.hidden = 0 AND s.owner_hidden = 0 AND COALESCE(r.hidden, 0) = 0"
+    sql += " ORDER BY s.created_at DESC, s.id DESC"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, (user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def share_heat(share):
+    """按「热度 = 浏览 + 点赞×2 + 收藏×3 + 评论×2」计算一条分享的热度。"""
+    if not isinstance(share, dict):
+        share = dict(share)
+    return (
+        int(share.get("views") or 0)
+        + int(share.get("likes") or 0) * 2
+        + int(share.get("favorites") or 0) * 3
+        + int(share.get("comment_count") or 0) * 2
+    )
+
+
+def increment_share_views(share_id):
+    """给一条未隐藏的分享增加一次浏览数。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "UPDATE shares SET views = views + 1 WHERE id = ? AND hidden = 0", (share_id,)
+        )
+        conn.commit()
+
+
+def mark_share_viewed(share):
+    """同一浏览器会话里每条分享只计一次浏览，返回更新后的分享字典。"""
+    if share.get("hidden") or share.get("owner_hidden") or share.get("record_hidden"):
+        return share
+    seen = st.session_state.get("viewed_share_ids")
+    if not isinstance(seen, set):
+        seen = set(seen or [])
+    if share["id"] not in seen:
+        increment_share_views(share["id"])
+        seen.add(share["id"])
+        st.session_state.viewed_share_ids = seen
+        share["views"] = int(share.get("views") or 0) + 1
+    return share
+
+
+def has_favorited(user_id, share_id):
+    """返回指定用户是否已经收藏这条分享。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return conn.execute(
+            "SELECT 1 FROM share_favorites WHERE user_id = ? AND share_id = ?",
+            (user_id, share_id),
+        ).fetchone() is not None
+
+
+def toggle_favorite(user_id, share_id):
+    """切换对一条公开分享的收藏状态，返回新状态和提示。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        share = conn.execute("SELECT id, hidden FROM shares WHERE id = ?", (share_id,)).fetchone()
+        if share is None or share["hidden"]:
+            return False, "这条分享不存在或已被隐藏。"
+        existing = conn.execute(
+            "SELECT 1 FROM share_favorites WHERE share_id = ? AND user_id = ?",
+            (share_id, user_id),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "DELETE FROM share_favorites WHERE share_id = ? AND user_id = ?",
+                (share_id, user_id),
+            )
+            conn.execute(
+                "UPDATE shares SET favorites = CASE WHEN favorites > 0 THEN favorites - 1 ELSE 0 END "
+                "WHERE id = ?",
+                (share_id,),
+            )
+            conn.commit()
+            return False, "已取消收藏。"
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO share_favorites (share_id, user_id, created_at) VALUES (?, ?, ?)",
+            (share_id, user_id, now_text()),
+        )
+        if cursor.rowcount:
+            conn.execute("UPDATE shares SET favorites = favorites + 1 WHERE id = ?", (share_id,))
+        conn.commit()
+        return cursor.rowcount > 0, "已收藏。"
+
+
+def is_following(follower_id, author_id):
+    """返回指定用户是否已关注该作者。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return conn.execute(
+            "SELECT 1 FROM follows WHERE follower_id = ? AND author_id = ?",
+            (follower_id, author_id),
+        ).fetchone() is not None
+
+
+def toggle_follow(follower_id, author_id):
+    """切换关注作者状态，返回新状态和提示；不能关注自己。"""
+    if follower_id == author_id:
+        return False, "不能关注自己。"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        if conn.execute("SELECT 1 FROM users WHERE id = ?", (author_id,)).fetchone() is None:
+            return False, "作者不存在。"
+        existing = conn.execute(
+            "SELECT 1 FROM follows WHERE follower_id = ? AND author_id = ?",
+            (follower_id, author_id),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "DELETE FROM follows WHERE follower_id = ? AND author_id = ?",
+                (follower_id, author_id),
+            )
+            conn.commit()
+            return False, "已取消关注。"
+        conn.execute(
+            "INSERT OR IGNORE INTO follows (follower_id, author_id, created_at) VALUES (?, ?, ?)",
+            (follower_id, author_id, now_text()),
+        )
+        conn.commit()
+        return True, "已关注作者。"
+
+
+def follower_count(author_id):
+    """返回作者的关注者数量。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM follows WHERE author_id = ?", (author_id,)
+        ).fetchone()[0]
+
+
+def build_share_link(share_id):
+    """生成一条能直接打开指定分享的转发链接。"""
+    host = "localhost:8501"
+    try:
+        header_host = st.context.headers.get("Host") or st.context.headers.get("host")
+        if header_host:
+            host = str(header_host)
+    except Exception:
+        pass
+    return f"http://{host}/?share={int(share_id)}"
+
+
+def get_lan_ipv4_addresses():
+    """返回本机所有非环回 IPv4 地址（含 WLAN 与以太网），去重且取不到返回空列表。"""
+    candidates = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(info[4][0])
+    except OSError:
+        pass
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.settimeout(0.3)
+        try:
+            probe.connect(("8.8.8.8", 80))
+            candidates.append(probe.getsockname()[0])
+        finally:
+            probe.close()
+    except OSError:
+        pass
+    result = []
+    for value in candidates:
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if (
+            address.version == 4 and not address.is_loopback
+            and not address.is_link_local and not address.is_unspecified
+            and not address.is_multicast and str(address) not in result
+        ):
+            result.append(str(address))
+    return result
+
+
+def get_lan_ipv4():
+    """返回本机一个非环回的 IPv4 地址，取不到返回空字符串。"""
+    addresses = get_lan_ipv4_addresses()
+    return addresses[0] if addresses else ""
+
+def validate_video_upload(upload):
+    """校验视频格式 mp4/webm 和不超过 100MB，合格返回空字符串。"""
+    if upload is None:
+        return "请先选择一个视频文件。"
+    if Path(upload.name or "").suffix.lower() not in (".mp4", ".webm"):
+        return "视频只支持 mp4 / webm 格式。"
+    data = upload.getvalue()
+    if not data:
+        return "视频文件是空的，请换一个。"
+    if len(data) > VIDEO_MAX_BYTES:
+        return "视频不能超过 100MB。"
+    return ""
+
+
+def create_video_share(user_id, title, description, filename, data):
+    """把视频存进 data/videos 并创建一条展示在个人主页和分享区的分享记录。"""
+    title = (title or "").strip()
+    description = (description or "").strip()
+    if not title:
+        return False, "请填写视频标题。"
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in (".mp4", ".webm"):
+        return False, "视频只支持 mp4 / webm 格式。"
+    if not data:
+        return False, "视频文件是空的，请换一个。"
+    if len(data) > VIDEO_MAX_BYTES:
+        return False, "视频不能超过 100MB。"
+    blocked = contains_blocked(title + " " + description)
+    if blocked:
+        return False, f"内容包含不当关键词「{blocked}」，不能发布。"
+    VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+    disk_name = f"{uuid4().hex}_{Path(filename).name}"
+    target = VIDEOS_DIR / disk_name
+    try:
+        target.write_bytes(data)
+    except OSError:
+        target.unlink(missing_ok=True)
+        return False, "视频保存失败，请检查 data/videos 是否可写。"
+    relative = f"data/videos/{disk_name}"
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MIN(record_id), 0) FROM shares WHERE user_id = ? AND record_id < 0",
+                (user_id,),
+            ).fetchone()
+            min_record_id = int(row[0] or 0)
+            new_record_id = min_record_id - 1 if min_record_id < 0 else -1
+            conn.execute(
+                "INSERT INTO shares (record_id, user_id, title, summary, tags, content, type, "
+                "created_at, likes, hidden, views, favorites) "
+                "VALUES (?, ?, ?, ?, '', ?, 'video', ?, 0, 0, 0, 0)",
+                (new_record_id, user_id, title, description, relative, now_text()),
+            )
+            conn.commit()
+    except sqlite3.Error:
+        target.unlink(missing_ok=True)
+        return False, "视频分享保存失败，请稍后重试。"
+    return True, f"视频「{title}」已发布到分享区，并展示在个人主页。"
+
+
+def has_liked(user_id, share_id):
+    """返回指定用户是否已经点赞过这条分享。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return conn.execute(
+            "SELECT 1 FROM share_likes WHERE user_id = ? AND share_id = ?", (user_id, share_id)
+        ).fetchone() is not None
+
+
+def like_share(user_id, share_id):
+    """给未隐藏的分享点赞一次，成功返回 True。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        visible = conn.execute(
+            "SELECT 1 FROM shares WHERE id = ? AND hidden = 0", (share_id,)
+        ).fetchone()
+        if visible is None:
+            return False
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO share_likes (share_id, user_id) VALUES (?, ?)", (share_id, user_id)
+        )
+        if cursor.rowcount:
+            conn.execute("UPDATE shares SET likes = likes + 1 WHERE id = ?", (share_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def add_share_comment(user_id, share_id, content):
+    """给公开分享添加评论，返回是否成功和提示。"""
+    content = (content or "").strip()
+    if not content:
+        return False, "评论不能为空。"
+    blocked = contains_blocked(content)
+    if blocked:
+        return False, f"评论包含不当关键词「{blocked}」，不能发表。"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        share = conn.execute("SELECT hidden FROM shares WHERE id = ?", (share_id,)).fetchone()
+        if share is None or share[0]:
+            return False, "这条分享不存在或已被隐藏。"
+        conn.execute(
+            "INSERT INTO comments (share_id, user_id, content, created_at, hidden) VALUES (?, ?, ?, ?, 0)",
+            (share_id, user_id, content, now_text()),
+        )
+        conn.commit()
+    return True, "评论已发表。"
+
+
+def list_share_comments(share_id):
+    """按时间正序返回一条分享下未隐藏的评论和作者名。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT c.*, u.username FROM comments c JOIN users u ON u.id = c.user_id "
+            "WHERE c.share_id = ? AND c.hidden = 0 ORDER BY c.created_at, c.id",
+            (share_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_share_comment(user_id, comment_id):
+    """评论作者或分享主人可删除一条分享评论。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT c.user_id AS comment_user, s.user_id AS owner FROM comments c "
+            "JOIN shares s ON s.id = c.share_id WHERE c.id = ?",
+            (comment_id,),
+        ).fetchone()
+        if row is None or user_id not in (row["comment_user"], row["owner"]):
+            return False
+        conn.execute(
+            "DELETE FROM reports WHERE target_type = 'share_comment' AND target_id = ?", (comment_id,)
+        )
+        conn.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+        conn.commit()
+    return True
+
+
+def create_post(user_id, content, image_path=""):
+    """发表一条帖子（可选一张图片），返回是否成功和提示。"""
+    content = (content or "").strip()
+    if not content:
+        return False, "帖子内容不能为空。"
+    blocked = contains_blocked(content)
+    if blocked:
+        return False, f"内容包含不当关键词「{blocked}」，不能发布。"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "INSERT INTO posts (user_id, content, image_path, created_at, hidden) VALUES (?, ?, ?, ?, 0)",
+            (user_id, content, image_path, now_text()),
+        )
+        conn.commit()
+    return True, "帖子已发布。"
+
+
+def list_posts(user_id, include_hidden=False):
+    """返回某个用户主页的帖子，可选包含已隐藏的帖子。"""
+    sql = "SELECT p.*, u.username FROM posts p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?"
+    if not include_hidden:
+        sql += " AND p.hidden = 0"
+    sql += " ORDER BY p.created_at DESC, p.id DESC"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, (user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_post(user_id, post_id):
+    """帖子作者可删除自己的帖子、帖子评论和帖子图片。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        post = conn.execute("SELECT * FROM posts WHERE id = ? AND user_id = ?", (post_id, user_id)).fetchone()
+        if post is None:
+            return False
+        comment_ids = [row[0] for row in conn.execute(
+            "SELECT id FROM post_comments WHERE post_id = ?", (post_id,)
+        )]
+        conn.execute("DELETE FROM reports WHERE target_type = 'post' AND target_id = ?", (post_id,))
+        for comment_id in comment_ids:
+            conn.execute(
+                "DELETE FROM reports WHERE target_type = 'post_comment' AND target_id = ?", (comment_id,)
+            )
+        conn.execute("DELETE FROM post_comments WHERE post_id = ?", (post_id,))
+        conn.execute("DELETE FROM posts WHERE id = ? AND user_id = ?", (post_id, user_id))
+        conn.commit()
+    if post["image_path"]:
+        (FILES_DIR / Path(post["image_path"]).name).unlink(missing_ok=True)
+    return True
+
+
+def add_post_comment(user_id, post_id, content):
+    """给帖子添加评论，返回是否成功和提示。"""
+    content = (content or "").strip()
+    if not content:
+        return False, "评论不能为空。"
+    blocked = contains_blocked(content)
+    if blocked:
+        return False, f"评论包含不当关键词「{blocked}」，不能发表。"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        post = conn.execute("SELECT hidden FROM posts WHERE id = ?", (post_id,)).fetchone()
+        if post is None or post[0]:
+            return False, "帖子不存在或已被隐藏。"
+        conn.execute(
+            "INSERT INTO post_comments (post_id, user_id, content, created_at, hidden) VALUES (?, ?, ?, ?, 0)",
+            (post_id, user_id, content, now_text()),
+        )
+        conn.commit()
+    return True, "评论已发表。"
+
+
+def list_post_comments(post_id):
+    """按时间正序返回一条帖子下未隐藏的评论和作者名。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT c.*, u.username FROM post_comments c JOIN users u ON u.id = c.user_id "
+            "WHERE c.post_id = ? AND c.hidden = 0 ORDER BY c.created_at, c.id",
+            (post_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_post_comment(user_id, comment_id):
+    """评论作者或帖子主人可删除一条帖子评论。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT c.user_id AS comment_user, p.user_id AS owner FROM post_comments c "
+            "JOIN posts p ON p.id = c.post_id WHERE c.id = ?",
+            (comment_id,),
+        ).fetchone()
+        if row is None or user_id not in (row["comment_user"], row["owner"]):
+            return False
+        conn.execute(
+            "DELETE FROM reports WHERE target_type = 'post_comment' AND target_id = ?", (comment_id,)
+        )
+        conn.execute("DELETE FROM post_comments WHERE id = ?", (comment_id,))
+        conn.commit()
+    return True
+
+
+def get_report_target(target_type, target_id):
+    """返回被举报内容的作者、标题、正文和隐藏状态，不存在返回 None。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        if target_type == "share":
+            row = conn.execute(
+                "SELECT s.title AS title, s.content AS content, s.hidden AS hidden, u.username AS author "
+                "FROM shares s JOIN users u ON u.id = s.user_id WHERE s.id = ?",
+                (target_id,),
+            ).fetchone()
+        elif target_type == "share_comment":
+            row = conn.execute(
+                "SELECT ('分享《' || s.title || '》的评论') AS title, c.content AS content, "
+                "c.hidden AS hidden, u.username AS author FROM comments c "
+                "JOIN users u ON u.id = c.user_id JOIN shares s ON s.id = c.share_id WHERE c.id = ?",
+                (target_id,),
+            ).fetchone()
+        elif target_type == "post":
+            row = conn.execute(
+                "SELECT '帖子' AS title, p.content AS content, p.hidden AS hidden, u.username AS author "
+                "FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?",
+                (target_id,),
+            ).fetchone()
+        elif target_type == "post_comment":
+            row = conn.execute(
+                "SELECT '帖子评论' AS title, c.content AS content, c.hidden AS hidden, u.username AS author "
+                "FROM post_comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+                (target_id,),
+            ).fetchone()
+        else:
+            row = None
+    return dict(row) if row else None
+
+
+def add_report(reporter_id, target_type, target_id, reason=""):
+    """举报一条分享、帖子或评论，返回是否成功和提示。"""
+    if target_type not in REPORT_TYPE_NAMES:
+        return False, "无效的举报类型。"
+    if get_report_target(target_type, target_id) is None:
+        return False, "被举报的内容不存在。"
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'pending'",
+            (reporter_id, target_type, target_id),
+        ).fetchone()
+        if exists:
+            return False, "你已经举报过这条内容了。"
+        conn.execute(
+            "INSERT INTO reports (target_type, target_id, reporter_id, reason, status, created_at) "
+            "VALUES (?, ?, ?, ?, 'pending', ?)",
+            (target_type, target_id, reporter_id, reason.strip(), now_text()),
+        )
+        conn.commit()
+    return True, "已提交举报，等待管理员处理。"
+
+
+def list_reports():
+    """返回全部举报记录，待审排在前，并带举报人用户名。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT r.*, u.username AS reporter FROM reports r JOIN users u ON u.id = r.reporter_id "
+            "ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.id DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def set_target_hidden(target_type, target_id, hidden=1):
+    """设置被举报内容的隐藏状态，成功返回 True。"""
+    tables = {
+        "share": "shares",
+        "share_comment": "comments",
+        "post": "posts",
+        "post_comment": "post_comments",
+    }
+    table = tables.get(target_type)
+    if table is None:
+        return False
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(f"UPDATE {table} SET hidden = ? WHERE id = ?", (int(hidden), target_id))
+        conn.commit()
+    return cursor.rowcount > 0
+
+
+def update_report_status(report_id, status):
+    """更新一条举报的处理状态。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("UPDATE reports SET status = ? WHERE id = ?", (status, report_id))
+        conn.commit()
+
+
+def show_flash():
+    """显示并清除 session_state 中上一条成功或警告提示。"""
+    flash = st.session_state.pop("flash", None)
+    if isinstance(flash, tuple):
+        getattr(st, flash[0])(flash[1])
+    elif flash:
+        st.success(flash)
+
+
+def show_auth():
+    """未登录时显示登录和注册表单。"""
+    st.title("📚 拾知")
+    st.caption("请先登录或注册。")
+    login_tab, register_tab = st.tabs(["登录", "注册"])
+
+    with login_tab:
+        with st.form("login_form"):
+            login_name = st.text_input("用户名", key="login_username")
+            login_password = st.text_input("密码", type="password", key="login_password")
+            login_clicked = st.form_submit_button("登录")
+        if login_clicked:
+            user = login_user(login_name, login_password)
+            if user is None:
+                st.error("用户名或密码不正确。")
+            else:
+                st.session_state.user_id = user["id"]
+                st.session_state.username = user["username"]
+                st.session_state.flash = f"欢迎回来，{user['username']}！"
+                st.rerun()
+
+    with register_tab:
+        st.caption("用户名 2–20 个字符，可用字母、数字、汉字或下划线；密码至少 8 位，且同时包含字母和数字。")
+        with st.form("register_form"):
+            new_username = st.text_input("注册用户名", key="register_username")
+            new_password = st.text_input("注册密码", type="password", key="register_password")
+            confirm_password = st.text_input("确认密码", type="password", key="register_confirm")
+            register_clicked = st.form_submit_button("注册")
+        if register_clicked:
+            new_username = new_username.strip()
+            error = validate_username(new_username) or validate_password(new_password)
+            if error:
+                st.warning(error)
+            elif new_password != confirm_password:
+                st.warning("两次输入的密码不一致。")
+            else:
+                try:
+                    create_user(new_username, new_password)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    st.success(f"注册成功，请使用「{new_username}」登录。")
+
+
+def show_sidebar(user):
+    """显示当前用户、退出登录确认和页面导航，返回选中的页面。"""
+    with st.sidebar:
+        st.markdown("### 📚 拾知")
+        st.markdown(
+            f"{avatar_html(user['id'], 28)} **{html.escape(user['username'])}**",
+            unsafe_allow_html=True,
+        )
+        pages = ["我的资料", "分享区", "个人主页", "思维导图", "功能运行", "设置", "意见反馈", "使用说明"]
+        if user["is_admin"]:
+            pages.append("管理")
+        page = st.radio("导航", pages)
+        st.divider()
+        if st.session_state.get("pending_logout"):
+            st.warning("确定退出登录吗？")
+            col_yes, col_no = st.columns(2)
+            if col_yes.button("确认退出", key="confirm_logout"):
+                st.session_state.do_logout = True
+                st.rerun()
+            if col_no.button("取消", key="cancel_logout"):
+                st.session_state.pop("pending_logout", None)
+                st.rerun()
+        elif st.button("退出登录", key="logout_button"):
+            st.session_state.pending_logout = True
+            st.rerun()
+    return page
+
+
+def show_tag_manager(user_id, labels):
+    """画出标签管理：新增、改说明和关键词、确认删除。"""
+    version = st.session_state.get("tags_version", 0)
+    st.caption("删除标签不会删除记录，只会去掉记录上的这个标签。")
+
+    with st.form(f"add_label_form_{version}", enter_to_submit=False):
+        col_name, col_desc, col_kw = st.columns([1, 2, 2])
+        new_name = col_name.text_input("新标签名")
+        new_desc = col_desc.text_input("新标签说明")
+        new_keywords = col_kw.text_input("新标签关键词（逗号分隔）")
+        add_clicked = st.form_submit_button("新增标签")
+
+    if add_clicked:
+        new_name = new_name.strip()
+        if not new_name:
+            st.warning("请填写标签名称。")
+        elif "," in new_name or "，" in new_name:
+            st.warning("标签名称不能包含逗号。")
+        else:
+            try:
+                add_tag(user_id, new_name, new_desc, new_keywords)
+            except sqlite3.IntegrityError:
+                st.warning("标签名称已存在，请换一个。")
+            else:
+                st.session_state.tags_version = version + 1
+                st.session_state.form_version = st.session_state.get("form_version", 0) + 1
+                st.session_state.flash = f"已新增标签「{new_name}」。"
+                st.rerun()
+
+    for label in labels:
+        with st.container(border=True):
+            st.markdown(f"**{label['name']}**")
+            description = st.text_input(
+                "说明", value=label["description"], key=f"label_desc_{label['name']}_{version}"
+            )
+            keywords = st.text_input(
+                "关键词（逗号分隔）", value=label["keywords"], key=f"label_kw_{label['name']}_{version}"
+            )
+            col_save, col_delete, _ = st.columns([1, 1, 4])
+            if col_save.button("保存标签", key=f"save_label_{label['name']}_{version}"):
+                update_tag(user_id, label["name"], description, keywords)
+                st.session_state.tags_version = version + 1
+                st.session_state.flash = f"已更新标签「{label['name']}」。"
+                st.rerun()
+            if col_delete.button("删除标签", key=f"delete_label_{label['name']}_{version}"):
+                st.session_state.pending_delete_label = label["name"]
+                st.rerun()
+
+    pending = st.session_state.get("pending_delete_label")
+    if pending:
+        st.warning(f"确定删除标签「{pending}」吗？已存记录不会删除，只会去掉这个标签。")
+        col_yes, col_no, _ = st.columns([1, 1, 4])
+        if col_yes.button("确认删除", key="confirm_delete_label"):
+            delete_tag(user_id, pending)
+            st.session_state.pop("pending_delete_label", None)
+            st.session_state.tags_version = version + 1
+            st.session_state.form_version = st.session_state.get("form_version", 0) + 1
+            st.session_state.flash = f"已删除标签「{pending}」，相关记录只去掉了这个标签。"
+            st.rerun()
+        if col_no.button("取消", key="cancel_delete_label"):
+            st.session_state.pop("pending_delete_label", None)
+            st.session_state.flash = "已取消删除标签。"
+            st.rerun()
+
+
+def show_my_records(user):
+    """画出当前登录用户的「我的资料」页。"""
+    user_id = user["id"]
+    labels = get_tags(user_id)
+    label_names = [label["name"] for label in labels]
+
+    st.title("📚 我的资料")
+    st.caption(f"当前用户：{user['username']} · 数据目录：{BASE_DIR}")
+    if labels:
+        intro = "；".join(f"{label['name']}：{label['description'] or '暂无说明'}" for label in labels)
+        st.caption("标签说明：" + intro)
+    else:
+        st.caption("标签说明：还没有标签，请在下面的「标签管理」里新增。")
+
+    with st.expander("🏷️ 标签管理"):
+        show_tag_manager(user_id, labels)
+
+    current_modules = load_modules()
+    with st.expander("🧩 模块开关"):
+        st.caption("可选模块开关保存在 modules.json，默认全部关闭。")
+        ocr_on_ui = st.toggle(
+            "OCR 图片转文字（需要 rapidocr_onnxruntime）",
+            value=bool(current_modules.get("ocr", False)),
+            key="ocr_module_toggle",
+        )
+        if ocr_on_ui != bool(current_modules.get("ocr", False)):
+            current_modules["ocr"] = ocr_on_ui
+            if save_modules(current_modules):
+                st.rerun()
+            st.warning("模块开关保存失败，请检查 modules.json 是否可写。")
+    ocr_on = bool(load_modules().get("ocr", False))
+
+    version = st.session_state.get("form_version", 0)
+    tag_version = st.session_state.get("tags_version", 0)
+    pending = st.session_state.pop("pending_fill", None)
+    if pending is not None:
+        st.session_state[f"title_{version}"] = pending["title"]
+        st.session_state[f"summary_{version}"] = pending["summary"]
+        st.session_state[f"tags_{version}"] = [t for t in pending["tags"] if t in label_names]
+        if "text" in pending:
+            st.session_state[f"text_{version}"] = pending["text"]
+
+    with st.form(f"add_form_{version}", enter_to_submit=False):
+        st.subheader("添加资料")
+        title = st.text_input("标题", key=f"title_{version}")
+        summary = st.text_area("摘要", key=f"summary_{version}", height=80)
+        tags = st.multiselect("标签", label_names, key=f"tags_{version}")
+        text = st.text_area("粘贴文本", key=f"text_{version}")
+        upload = st.file_uploader("或上传一张图片 / 一个文件", key=f"upload_{version}")
+        video_upload = st.file_uploader(
+            "或上传视频（mp4 / webm，≤100MB）",
+            type=["mp4", "webm"],
+            key=f"record_video_upload_{version}",
+            help="视频保存到 data/videos，单条不超过 100MB；保存后用 st.video 播放。",
+        )
+        ocr_upload = None
+        ocr_clicked = False
+        if ocr_on:
+            st.markdown("**OCR 图片转文字**")
+            ocr_upload = st.file_uploader(
+                "上传图片识别文字",
+                type=["png", "jpg", "jpeg", "webp"],
+                key=f"ocr_upload_{version}",
+                help="支持 png / jpg / jpeg / webp，单张不超过 5MB；识别后自动整理并把文字填进正文，可修改后再保存。",
+            )
+            ocr_col, _ = st.columns([1, 4])
+            ocr_clicked = ocr_col.form_submit_button("识别")
+        col_rule, col_ai, col_save, _ = st.columns([1, 1, 1, 3])
+        rule_clicked = col_rule.form_submit_button("自动整理")
+        ai_clicked = col_ai.form_submit_button("AI 整理")
+        submitted = col_save.form_submit_button("保存")
+
+    notice = st.session_state.pop("organize_notice", None)
+    if notice:
+        getattr(st, notice[0])(notice[1])
+
+    if ocr_clicked:
+        problem = validate_ocr_upload(ocr_upload)
+        if problem:
+            st.session_state.organize_notice = ("warning", problem)
+        else:
+            recognized, error = recognize_image(ocr_upload.getvalue())
+            if error:
+                st.session_state.organize_notice = ("warning", error)
+            elif not recognized.strip():
+                st.session_state.organize_notice = ("warning", "没有识别出文字，请换一张清晰的图片。")
+            else:
+                result = organize(recognized, user_id)
+                result["text"] = recognized
+                st.session_state.pending_fill = result
+                if result["hits"]:
+                    reason = f"出现了 {'、'.join(result['hits'])}，所以推荐 {'、'.join(result['tags'])}"
+                else:
+                    reason = "没有命中关键词，没有推荐标签。"
+                st.session_state.organize_notice = (
+                    "success", f"识别完成，已自动整理标题、摘要和标签。{reason}"
+                )
+        st.rerun()
+    elif rule_clicked:
+        if not text.strip():
+            st.warning("请先粘贴文本，再点自动整理。")
+        else:
+            result = organize(text, user_id)
+            st.session_state.pending_fill = result
+            if result["hits"]:
+                reason = f"出现了 {'、'.join(result['hits'])}，所以推荐 {'、'.join(result['tags'])}"
+            else:
+                reason = "没有命中关键词，没有推荐标签。"
+            st.session_state.organize_notice = ("info", reason)
+            st.rerun()
+    elif ai_clicked:
+        if not text.strip():
+            st.warning("请先粘贴文本，再点 AI 整理。")
+        else:
+            result, error = organize_with_ai(text, user_id)
+            if result is None:
+                fallback = organize(text, user_id)
+                st.session_state.pending_fill = fallback
+                message = f"AI 整理失败（{error}），已退回规则整理结果。"
+                if fallback["hits"]:
+                    message += f" 出现了 {'、'.join(fallback['hits'])}，所以推荐 {'、'.join(fallback['tags'])}。"
+                st.session_state.organize_notice = ("warning", message)
+            else:
+                st.session_state.pending_fill = result
+                st.session_state.organize_notice = ("success", "AI 整理完成，可修改后保存。")
+            st.rerun()
+
+    if submitted:
+        title = title.strip()
+        summary = summary.strip()
+        text = text.strip()
+        tags = [tag for tag in tags if tag in label_names]
+        has_ocr_image = ocr_on and ocr_upload is not None
+        if upload is not None and video_upload is None and Path(upload.name or "").suffix.lower() in (".mp4", ".webm"):
+            video_upload = upload
+            upload = None
+        if not title:
+            st.warning("请填写标题。")
+        elif text and (upload or video_upload):
+            st.warning("文本和上传文件请二选一。")
+        elif text:
+            source_image = ""
+            save_ok = True
+            if has_ocr_image:
+                problem = validate_ocr_upload(ocr_upload)
+                if problem:
+                    st.warning(problem)
+                    save_ok = False
+                else:
+                    source_image, _ = copy_upload(ocr_upload)
+            if save_ok:
+                add_record(user_id, "text", text, title, tags, summary, source_image)
+                st.session_state.flash = "已保存文本资料。"
+                st.session_state.form_version = version + 1
+                st.rerun()
+        elif upload and video_upload:
+            st.warning("普通上传和视频请二选一。")
+        elif upload and has_ocr_image:
+            st.warning("普通上传和 OCR 图片请二选一。")
+        elif upload:
+            content, record_type = copy_upload(upload)
+            add_record(user_id, record_type, content, title, tags, summary)
+            st.session_state.flash = "已保存上传的资料。"
+            st.session_state.form_version = version + 1
+            st.rerun()
+        elif video_upload and has_ocr_image:
+            st.warning("视频和 OCR 图片请二选一。")
+        elif video_upload:
+            problem = validate_video_upload(video_upload)
+            if problem:
+                st.warning(problem)
+            else:
+                content = copy_video_upload(video_upload)
+                add_record(user_id, "video", content, title, tags, summary)
+                st.session_state.flash = "已保存视频资料。"
+                st.session_state.form_version = version + 1
+                st.rerun()
+        elif has_ocr_image:
+            problem = validate_ocr_upload(ocr_upload)
+            if problem:
+                st.warning(problem)
+            else:
+                content, _ = copy_upload(ocr_upload)
+                add_record(user_id, "image", content, title, tags, summary)
+                st.session_state.flash = "已保存上传的资料。"
+                st.session_state.form_version = version + 1
+                st.rerun()
+        else:
+            st.warning("请粘贴文本、上传图片 / 文件 / 视频，或用 OCR 识别图片。")
+
+    st.divider()
+    col_search, col_filter = st.columns([3, 1])
+    keyword = col_search.text_input("搜索", placeholder="输入关键词，搜索标题、正文、标签").strip()
+    selected_label = col_filter.selectbox("按标签筛选", ["全部"] + label_names, key=f"filter_{tag_version}")
+    tag_filter = None if selected_label == "全部" else selected_label
+    records = search_records(user_id, keyword, tag_filter)
+    my_shares = {share["record_id"]: share for share in list_user_shares(user_id, include_hidden=True)}
+
+    col_title, col_export = st.columns([4, 1])
+    col_title.subheader(f"资料列表（{len(records)} 条）")
+    col_export.download_button(
+        "导出 Markdown",
+        data=export_markdown(records),
+        file_name="学习资料.md",
+        mime="text/markdown",
+        key="export_markdown",
+        disabled=not records,
+    )
+
+    if not records:
+        st.info("没有找到资料。" if keyword or tag_filter else "还没有资料，先添加一条吧。")
+
+    for record in records:
+        with st.container(border=True):
+            left, right = st.columns([7, 2])
+            with left:
+                st.subheader(record["title"])
+                tags_text = "、".join(split_list(record["tags"] or "")) or "无"
+                st.caption(
+                    f"类型：{TYPE_NAMES[record['type']]}（{record['type']}） · 分类：{record['category'] or '无'}"
+                    f" · 时间：{record['created_at']} · 标签：{tags_text}"
+                    + (" · 已隐藏（仅自己可见）" if record.get("hidden") else "")
+                )
+                st.write("摘要：" + (record["summary"] or "暂无摘要"))
+                if record["type"] == "text":
+                    st.write(record["content"])
+                    if record.get("source_image"):
+                        source_path = BASE_DIR / record["source_image"]
+                        if source_path.exists():
+                            st.image(str(source_path), width=320, caption="OCR 原图")
+                        else:
+                            st.warning("OCR 原图文件不存在。")
+                elif record["type"] == "image":
+                    image_path = BASE_DIR / record["content"]
+                    if image_path.exists():
+                        st.image(str(image_path), width=320)
+                    else:
+                        st.warning("图片文件不存在。")
+                elif record["type"] == "video":
+                    video_path = BASE_DIR / record["content"]
+                    if video_path.exists():
+                        st.video(str(video_path))
+                    else:
+                        st.warning("视频文件不存在。")
+                else:
+                    st.write(f"文件路径：{record['content']}")
+                if record.get("source_url"):
+                    st.markdown(f"来源：{record['source_url']}")
+            share = my_shares.get(record["id"])
+            if share:
+                if right.button("取消分享", key=f"unshare_{record['id']}"):
+                    cancel_share(user_id, share["id"])
+                    st.session_state.flash = ("success", "已取消分享。")
+                    st.rerun()
+                share_marks = []
+                if share["hidden"]:
+                    share_marks.append("已被管理员隐藏")
+                if share.get("owner_hidden"):
+                    share_marks.append("已隐藏分享")
+                if share.get("record_hidden"):
+                    share_marks.append("资料已隐藏")
+                right.caption(" · ".join(share_marks) if share_marks else "已分享")
+            else:
+                if right.button("分享", key=f"share_{record['id']}"):
+                    st.session_state.pending_share_record = record["id"]
+                    st.rerun()
+            if right.button("取消隐藏" if record.get("hidden") else "隐藏", key=f"toggle_record_hidden_{record['id']}"):
+                new_hidden = not bool(record.get("hidden"))
+                if set_record_hidden(user_id, record["id"], new_hidden):
+                    message = "已隐藏这条资料；分享区、搜索、热度榜、别人主页不再显示，自己仍可见。"
+                    if not new_hidden:
+                        message = "已取消隐藏这条资料。"
+                    st.session_state.flash = ("info", message)
+                st.rerun()
+            if right.button("删除", key=f"delete_{record['id']}"):
+                delete_record(user_id, record["id"])
+                st.rerun()
+
+
+def render_share_card(user, share, key_prefix=""):
+    """画出一条分享卡片：作者头像、浏览/热度、点赞收藏关注转发和评论区。"""
+    user_id = user["id"]
+    scope = f"{key_prefix}{share['id']}"
+    share = mark_share_viewed(share)
+    comment_count = int(share.get("comment_count") or 0)
+    with st.container(border=True):
+        st.subheader(share["title"])
+        st.markdown(
+            f"{avatar_html(share['user_id'], 28)} **{html.escape(share['username'])}**"
+            f" · {share['created_at']}",
+            unsafe_allow_html=True,
+        )
+        tags_text = "、".join(split_list(share["tags"] or "")) or "无"
+        st.caption(
+            f"标签：{tags_text} · 浏览：{share['views']} · 点赞：{share['likes']} · "
+            f"收藏：{share['favorites']} · 评论：{comment_count} · 热度：{share_heat(share)}"
+        )
+        st.write("摘要：" + (share["summary"] or "暂无摘要"))
+        if share["type"] == "video":
+            video_path = BASE_DIR / share["content"]
+            if video_path.exists():
+                st.video(str(video_path))
+            else:
+                st.warning("视频文件不存在。")
+        col_like, col_fav, col_follow, col_forward, col_report, col_own = st.columns(
+            [1, 1, 1.2, 1.2, 0.8, 1.2]
+        )
+        if has_liked(user_id, share["id"]):
+            col_like.caption(f"👍 已点赞（{share['likes']}）")
+        elif col_like.button(f"👍 点赞（{share['likes']}）", key=f"like_{scope}"):
+            if like_share(user_id, share["id"]):
+                st.session_state.flash = ("success", "点赞成功。")
+            st.rerun()
+        favorited = has_favorited(user_id, share["id"])
+        favorite_label = "⭐ 已收藏（点击取消）" if favorited else f"⭐ 收藏（{share['favorites']}）"
+        if col_fav.button(favorite_label, key=f"fav_{scope}"):
+            new_state, message = toggle_favorite(user_id, share["id"])
+            st.session_state.flash = ("success" if new_state else "info", message)
+            st.rerun()
+        if share["user_id"] != user_id:
+            following = is_following(user_id, share["user_id"])
+            follow_label = "已关注（点击取消）" if following else "关注作者"
+            if col_follow.button(
+                f"{follow_label}（{follower_count(share['user_id'])}）",
+                key=f"follow_{scope}",
+            ):
+                new_state, message = toggle_follow(user_id, share["user_id"])
+                st.session_state.flash = ("success" if new_state else "info", message)
+                st.rerun()
+        else:
+            col_follow.caption("自己的分享")
+        if col_forward.button("转发分享链接", key=f"forward_share_{scope}"):
+            link = build_share_link(share["id"])
+            if copy_text_to_clipboard(link):
+                st.session_state.flash = ("success", f"已复制分享链接：{link}")
+            else:
+                st.session_state.flash = ("info", f"分享链接：{link}")
+            st.rerun()
+        if share["user_id"] == user_id:
+            if col_own.button("隐藏分享", key=f"hide_share_{scope}"):
+                if set_share_owner_hidden(user_id, share["id"], True):
+                    st.session_state.flash = ("info", "已隐藏这条分享；可在个人主页取消隐藏。")
+                st.rerun()
+            if col_own.button("取消分享", key=f"sharezone_unshare_{scope}"):
+                cancel_share(user_id, share["id"])
+                st.session_state.flash = ("success", "已取消分享。")
+                st.rerun()
+        elif not share["hidden"] and col_report.button("举报", key=f"report_share_{scope}"):
+            reported, message = add_report(user_id, "share", share["id"])
+            st.session_state.flash = ("info" if reported else "warning", message)
+            st.rerun()
+        with st.expander("查看详情 / 评论"):
+            if share["type"] == "text":
+                st.write(share["content"])
+            elif share["type"] == "image":
+                image_path = BASE_DIR / share["content"]
+                if image_path.exists():
+                    st.image(str(image_path), width=320)
+                else:
+                    st.warning("图片文件不存在。")
+            elif share["type"] == "video":
+                st.caption("视频在上方播放。")
+            else:
+                st.write(f"文件路径：{share['content']}")
+            st.markdown("**评论**")
+            comments = list_share_comments(share["id"])
+            if not comments:
+                st.caption("还没有评论。")
+            for comment in comments:
+                col_text, col_del, col_rep = st.columns([6, 1, 1])
+                col_text.markdown(
+                    f"{avatar_html(comment['user_id'], 24)} **{html.escape(comment['username'])}**"
+                    f" · {comment['created_at']}",
+                    unsafe_allow_html=True,
+                )
+                col_text.write(comment["content"])
+                if comment["user_id"] == user_id or share["user_id"] == user_id:
+                    if col_del.button("删除", key=f"delete_share_comment_{scope}_{comment['id']}"):
+                        delete_share_comment(user_id, comment["id"])
+                        st.session_state.flash = ("success", "已删除评论。")
+                        st.rerun()
+                if comment["user_id"] != user_id:
+                    if col_rep.button("举报", key=f"report_share_comment_{scope}_{comment['id']}"):
+                        reported, message = add_report(user_id, "share_comment", comment["id"])
+                        st.session_state.flash = ("info" if reported else "warning", message)
+                        st.rerun()
+            with st.form(f"share_comment_form_{scope}", enter_to_submit=False):
+                new_comment = st.text_input("写评论", key=f"share_comment_input_{scope}")
+                comment_clicked = st.form_submit_button(
+                    "发表评论", key=f"share_comment_submit_{scope}"
+                )
+            if comment_clicked:
+                posted, message = add_share_comment(user_id, share["id"], new_comment)
+                st.session_state.flash = ("success" if posted else "warning", message)
+                if posted:
+                    st.session_state.clear_comment_key = f"share_comment_input_{scope}"
+                st.rerun()
+
+
+def show_share_zone(user, focus_id=None):
+    """画出分享区：总热度/类热度/最新、搜索、互动、视频上传和转发链接详情。"""
+    user_id = user["id"]
+    st.title("🌐 分享区")
+    if focus_id is not None:
+        if st.button("← 返回分享区", key="back_from_share_link"):
+            st.query_params.clear()
+            st.rerun()
+        target_shares = [share for share in list_shares("") if share["id"] == focus_id]
+        if not target_shares:
+            st.warning("这条分享不存在或已被隐藏。")
+        else:
+            st.caption("你正在通过转发链接打开这条分享。")
+            render_share_card(user, target_shares[0])
+        return
+    sort_mode = st.radio(
+        "排序方式",
+        ["总热度区", "类热度区", "最新"],
+        horizontal=True,
+        key="share_sort_mode",
+    )
+    keyword = st.text_input("搜索分享", placeholder="搜标题、正文、标签、作者名").strip()
+    shares = list_shares(keyword)
+    st.caption(f"{sort_mode}（{len(shares)} 条） · {HEAT_FORMULA}")
+    with st.expander("🎬 上传视频到分享区（mp4 / webm，≤100MB）"):
+        st.caption(
+            "视频会存进 data/videos，用 st.video 播放；确认后会展示在分享区和你的个人主页，并显示浏览数。"
+        )
+        show_video_upload_form(user)
+    if not shares:
+        st.info("没有找到分享。" if keyword else "还没有公开分享。")
+    elif sort_mode == "类热度区":
+        categories = {}
+        for share in shares:
+            tag_list = split_list(share["tags"] or "") or ["未分类"]
+            for tag in tag_list:
+                categories.setdefault(tag, []).append(share)
+        ordered = sorted(
+            categories.items(),
+            key=lambda pair: (sum(share_heat(item) for item in pair[1]), pair[0]),
+            reverse=True,
+        )
+        for tag, items in ordered:
+            total_heat = sum(share_heat(item) for item in items)
+            st.subheader(f"🏷️ {tag}（类热度 {total_heat}）")
+            for share in sorted(
+                items,
+                key=lambda item: (
+                    share_heat(item), item["likes"], item["views"], item["id"]
+                ),
+                reverse=True,
+            ):
+                render_share_card(
+                    user, share, key_prefix=f"cat_{hashlib.md5(tag.encode('utf-8')).hexdigest()[:8]}_"
+                )
+    elif sort_mode == "最新":
+        for share in sorted(shares, key=lambda item: (item["created_at"], item["id"]), reverse=True):
+            render_share_card(user, share)
+    else:
+        for share in sorted(
+            shares,
+            key=lambda item: (
+                share_heat(item), item["likes"], item["views"], item["id"]
+            ),
+            reverse=True,
+        ):
+            render_share_card(user, share)
+
+
+def show_home(user):
+    """画出个人主页：浏览用户、发帖评论、上传视频、查看分享和关注作者。"""
+    st.title("🏠 个人主页")
+    users = list_users()
+    usernames = [item["username"] for item in users]
+    default_index = usernames.index(user["username"]) if user["username"] in usernames else 0
+    viewed_name = st.selectbox("查看谁的主页", usernames, index=default_index, key="homepage_user")
+    viewed = next(item for item in users if item["username"] == viewed_name)
+    viewed_id = viewed["id"]
+    is_self = viewed_id == user["id"]
+    can_moderate = bool(user["is_admin"])
+    st.markdown(
+        f"<div style='display:flex;align-items:center;gap:14px;'>"
+        f"{avatar_html(viewed_id, 64)}"
+        f"<div><div style='font-size:24px;font-weight:bold;'>{html.escape(viewed['username'])}</div>"
+        f"<div style='color:gray;'>公开主页 · 帖子与分享</div></div></div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(f"关注者：{follower_count(viewed_id)}")
+    if not is_self:
+        following = is_following(user["id"], viewed_id)
+        if st.button(
+            "已关注（点击取消关注）" if following else "关注作者",
+            key=f"profile_follow_{viewed_id}",
+        ):
+            new_state, message = toggle_follow(user["id"], viewed_id)
+            st.session_state.flash = ("success" if new_state else "info", message)
+            st.rerun()
+
+    if is_self:
+        post_version = st.session_state.get("post_version", 0)
+        with st.form(f"new_post_form_{post_version}", enter_to_submit=False):
+            post_text = st.text_area("写点什么", key=f"post_text_{post_version}", height=80)
+            post_image = st.file_uploader(
+                "可选一张图片", type=["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+                key=f"post_image_{post_version}",
+            )
+            post_clicked = st.form_submit_button("发布帖子")
+        if post_clicked:
+            content = post_text.strip()
+            blocked = contains_blocked(content)
+            if not content:
+                st.warning("请写点内容再发布。")
+            elif blocked:
+                st.warning(f"内容包含不当关键词「{blocked}」，不能发布。")
+            else:
+                image_path = ""
+                if post_image is not None:
+                    image_path, _ = copy_upload(post_image)
+                posted, message = create_post(user["id"], content, image_path)
+                if posted:
+                    st.session_state.post_version = post_version + 1
+                    st.session_state.flash = ("success", message)
+                    st.rerun()
+                st.warning(message)
+        with st.expander("🎬 上传视频到个人主页（mp4 / webm，≤100MB）"):
+            st.caption(
+                "视频会存进 data/videos，确认后同时展示在个人主页和分享区，用 st.video 播放并显示浏览数。"
+            )
+            show_video_upload_form(user)
+
+    posts = list_posts(viewed_id, include_hidden=is_self or can_moderate)
+    st.subheader(f"帖子（{len(posts)} 条）")
+    if not posts:
+        st.info("还没有帖子。")
+    for post in posts:
+        with st.container(border=True):
+            st.markdown(
+                f"{avatar_html(post['user_id'], 28)} **{html.escape(post['username'])}** · {post['created_at']}"
+                + (" · 已被管理员隐藏" if post["hidden"] else ""),
+                unsafe_allow_html=True,
+            )
+            st.write(post["content"])
+            if post["image_path"]:
+                image_path = BASE_DIR / post["image_path"]
+                if image_path.exists():
+                    st.image(str(image_path), width=320)
+                else:
+                    st.warning("帖子图片不存在。")
+            col_del, col_report, _ = st.columns([1, 1, 5])
+            if post["user_id"] == user["id"]:
+                if col_del.button("删除帖子", key=f"delete_post_{post['id']}"):
+                    delete_post(user["id"], post["id"])
+                    st.session_state.flash = ("success", "已删除帖子。")
+                    st.rerun()
+            elif not post["hidden"] and col_report.button("举报", key=f"report_post_{post['id']}"):
+                reported, message = add_report(user["id"], "post", post["id"])
+                st.session_state.flash = ("info" if reported else "warning", message)
+                st.rerun()
+            st.markdown("**评论**")
+            comments = list_post_comments(post["id"])
+            if not comments:
+                st.caption("还没有评论。")
+            for comment in comments:
+                col_text, col_del, col_rep = st.columns([6, 1, 1])
+                col_text.markdown(
+                    f"{avatar_html(comment['user_id'], 24)} **{html.escape(comment['username'])}**"
+                    f" · {comment['created_at']}",
+                    unsafe_allow_html=True,
+                )
+                col_text.write(comment["content"])
+                if comment["user_id"] == user["id"] or post["user_id"] == user["id"]:
+                    if col_del.button("删除", key=f"delete_post_comment_{comment['id']}"):
+                        delete_post_comment(user["id"], comment["id"])
+                        st.session_state.flash = ("success", "已删除评论。")
+                        st.rerun()
+                if comment["user_id"] != user["id"]:
+                    if col_rep.button("举报", key=f"report_post_comment_{comment['id']}"):
+                        reported, message = add_report(user["id"], "post_comment", comment["id"])
+                        st.session_state.flash = ("info" if reported else "warning", message)
+                        st.rerun()
+            if not post["hidden"]:
+                with st.form(f"post_comment_form_{post['id']}", enter_to_submit=False):
+                    new_comment = st.text_input("写评论", key=f"post_comment_input_{post['id']}")
+                    comment_clicked = st.form_submit_button("发表评论")
+                if comment_clicked:
+                    posted, message = add_post_comment(user["id"], post["id"], new_comment)
+                    st.session_state.flash = ("success" if posted else "warning", message)
+                    if posted:
+                        st.session_state.clear_comment_key = f"post_comment_input_{post['id']}"
+                    st.rerun()
+
+    shares = list_user_shares(viewed_id, include_hidden=is_self or can_moderate)
+    st.subheader(f"分享的资料（{len(shares)} 条）")
+    if not shares:
+        st.info("还没有分享资料。")
+    for share in shares:
+        share = mark_share_viewed(share)
+        with st.container(border=True):
+            st.markdown(f"**{share['title']}**")
+            tags_text = "、".join(split_list(share["tags"] or "")) or "无"
+            st.caption(
+                f"标签：{tags_text} · {share['created_at']} · 浏览：{share['views']} · "
+                f"👍 {share['likes']} · ⭐ {share['favorites']} · 热度：{share_heat(share)}"
+                + (" · 已被管理员隐藏" if share["hidden"] else "")
+                + (" · 已隐藏" if share.get("owner_hidden") else "")
+                + (" · 资料已隐藏" if share.get("record_hidden") else "")
+            )
+            st.write("摘要：" + (share["summary"] or "暂无摘要"))
+            if share["type"] == "video":
+                video_path = BASE_DIR / share["content"]
+                if video_path.exists():
+                    st.video(str(video_path))
+                else:
+                    st.warning("视频文件不存在。")
+            if share["user_id"] == user["id"]:
+                owner_hidden = bool(share.get("owner_hidden"))
+                if st.button(
+                    "取消隐藏" if owner_hidden else "隐藏分享",
+                    key=f"home_share_hide_{share['id']}",
+                ):
+                    set_share_owner_hidden(user["id"], share["id"], not owner_hidden)
+                    st.session_state.flash = (
+                        "info",
+                        "已取消隐藏这条分享。" if owner_hidden else "已隐藏这条分享；你自己仍能看到并恢复。",
+                    )
+                    st.rerun()
+
+
+def show_admin(user):
+    """画出管理员待审举报页，可隐藏被举报内容或忽略举报。"""
+    st.title("🛡️ 管理")
+    if not user["is_admin"]:
+        st.error("只有管理员可以进入管理页。")
+        return
+    st.caption("演示级审核：本地关键词拦截 + 用户举报 + 管理员人工隐藏。")
+    reports = list_reports()
+    pending = [report for report in reports if report["status"] == "pending"]
+    st.subheader(f"待审举报（{len(pending)} 条）")
+    if not pending:
+        st.info("暂无待审举报。")
+    for report in pending:
+        target = get_report_target(report["target_type"], report["target_id"])
+        with st.container(border=True):
+            st.caption(
+                f"举报 #{report['id']} · {REPORT_TYPE_NAMES.get(report['target_type'], report['target_type'])}"
+                f" · 举报人：{report['reporter']} · {report['created_at']}"
+            )
+            if target is None:
+                st.warning("被举报内容已不存在。")
+            else:
+                st.write(
+                    f"作者：{target['author']} · 标题：{target['title']}"
+                    + (" · 已隐藏" if target["hidden"] else "")
+                )
+                st.write("内容：" + target["content"][:300])
+            col_hide, col_ignore, _ = st.columns([1, 1, 4])
+            if col_hide.button("隐藏内容", key=f"hide_report_{report['id']}", disabled=target is None):
+                set_target_hidden(report["target_type"], report["target_id"], 1)
+                update_report_status(report["id"], "hidden")
+                st.session_state.flash = ("success", "已隐藏被举报内容。")
+                st.rerun()
+            if col_ignore.button("忽略", key=f"ignore_report_{report['id']}"):
+                update_report_status(report["id"], "ignored")
+                st.session_state.flash = ("info", "已忽略该举报。")
+                st.rerun()
+    processed = [report for report in reports if report["status"] != "pending"]
+    with st.expander(f"已处理举报（{len(processed)} 条）"):
+        if not processed:
+            st.caption("暂无。")
+        for report in processed:
+            status_name = {"hidden": "已隐藏", "ignored": "已忽略"}.get(report["status"], report["status"])
+            st.caption(
+                f"#{report['id']} · {REPORT_TYPE_NAMES.get(report['target_type'], report['target_type'])}"
+                f" · {status_name} · 举报人：{report['reporter']} · {report['created_at']}"
+            )
+
+
+def show_mindmap(user):
+    """每次打开都从 data.db 动态重建导图，可导出带时间戳的 .md 和 .html。"""
+    user_id = user["id"]
+    st.title("🧠 思维导图")
+    st.caption("实时版：每次打开都从 data.db 重新构建。一级是标签，二级是记录的其他标签或命中关键词（没有就是「未分类」），叶子是记录标题。")
+    records = list_records(user_id)
+    if not records:
+        st.info("还没有资料。先在「我的资料」添加一条，再回来打开导图。")
+        return
+    markdown = build_dynamic_mindmap(user_id)
+    if not markdown:
+        st.info("还没有可以生成的导图内容。")
+        return
+    st.caption("最近 24 小时新增的记录标题前带「新」，导图随资料库自动更新，不需要点重新生成。")
+    st.subheader("树形大纲")
+    st.markdown(markdown)
+    with st.expander("查看 Markdown 原文"):
+        st.code(markdown, language="markdown")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    col_md, col_html, _ = st.columns([1, 1, 5])
+    col_md.download_button(
+        "导出 .md", data=markdown, file_name=f"思维导图_{stamp}.md",
+        mime="text/markdown", key="mindmap_md",
+    )
+    col_html.download_button(
+        "导出 .html", data=mindmap_html(markdown), file_name=f"思维导图_{stamp}.html",
+        mime="text/html", key="mindmap_html",
+    )
+
+
+def show_share_confirmation(user):
+    """在上传分享数据前显示只有「确认」「取消」两个按钮的确认框。"""
+    pending_record = st.session_state.get("pending_share_record")
+    pending_video = st.session_state.get("pending_video_share")
+    if pending_record is None and pending_video is None:
+        return
+    with st.container(border=True):
+        st.warning(SHARE_CONFIRM_TEXT)
+        if pending_record is not None:
+            st.caption(f"待分享资料：记录 #{pending_record}")
+        elif pending_video:
+            st.caption(f"待分享视频：{pending_video.get('title', '')}")
+        col_yes, col_no = st.columns(2)
+        if col_yes.button("确认", key="share_confirm_yes"):
+            if pending_record is not None:
+                ok, message = create_share(user["id"], pending_record)
+            else:
+                ok, message = create_video_share(
+                    user["id"],
+                    pending_video.get("title", ""),
+                    pending_video.get("description", ""),
+                    pending_video.get("filename", ""),
+                    pending_video.get("data", b""),
+                )
+            st.session_state.pop("pending_share_record", None)
+            st.session_state.pop("pending_video_share", None)
+            if ok and pending_video is not None:
+                st.session_state.video_upload_version = (
+                    st.session_state.get("video_upload_version", 0) + 1
+                )
+            st.session_state.flash = ("success" if ok else "warning", message)
+            st.rerun()
+        if col_no.button("取消", key="share_confirm_no"):
+            st.session_state.pop("pending_share_record", None)
+            st.session_state.pop("pending_video_share", None)
+            st.session_state.flash = ("info", SHARE_UNAVAILABLE_TEXT)
+            st.rerun()
+
+
+def show_video_upload_form(user):
+    """画出视频上传表单，提交后先进入上传确认框，不直接写分享表。"""
+    version = st.session_state.get("video_upload_version", 0)
+    with st.form(f"video_upload_form_{version}", enter_to_submit=False):
+        video_title = st.text_input("视频标题", key=f"video_title_{version}")
+        video_desc = st.text_area("视频简介（可选）", key=f"video_desc_{version}", height=60)
+        video_upload = st.file_uploader(
+            "上传视频（mp4 / webm，≤100MB）",
+            type=["mp4", "webm"],
+            key=f"video_upload_{version}",
+        )
+        video_clicked = st.form_submit_button("上传视频")
+    if video_clicked:
+        if not video_title.strip():
+            st.warning("请填写视频标题。")
+        else:
+            problem = validate_video_upload(video_upload)
+            if problem:
+                st.warning(problem)
+            else:
+                blocked = contains_blocked(video_title + " " + video_desc)
+                if blocked:
+                    st.warning(f"内容包含不当关键词「{blocked}」，不能发布。")
+                else:
+                    st.session_state.pending_video_share = {
+                        "title": video_title.strip(),
+                        "description": (video_desc or "").strip(),
+                        "filename": video_upload.name,
+                        "data": video_upload.getvalue(),
+                    }
+                    st.rerun()
+
+
+def show_tools(user):
+    """画出「功能运行」页：悬浮窗、图片转文字、翻译和链接总结。"""
+    user_id = user["id"]
+    st.title("🧰 功能运行")
+    st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
+    lan_ips = get_lan_ipv4_addresses()
+    if lan_ips:
+        lan_urls = "、".join(f"http://{address}:8501" for address in lan_ips)
+        st.info(
+            f"手机访问本机网页版：{lan_urls}（电脑和手机要连同一个 WiFi；"
+            "有多个地址时请用手机同一网络的那个。首次 Windows 防火墙弹窗请点「允许访问」）"
+        )
+    else:
+        st.caption(
+            "暂时取不到本机局域网 IPv4；请在电脑命令行运行 ipconfig 查看 IPv4，"
+            "然后手机浏览器打开 http://<电脑IP>:8501。"
+        )
+
+    st.subheader("1. 🪟 悬浮窗")
+    st.caption("桌面上始终置顶的速记小窗，写完直接存进同一个 data.db；和主程序共用同一份数据。")
+    desktop_command = (
+        f'Set-Location -LiteralPath "{BASE_DIR}"; '
+        ".\\.venv\\Scripts\\python.exe desktop.py"
+    )
+    st.code(desktop_command, language="powershell")
+    exe_path = BASE_DIR / "拾知悬浮窗.exe"
+    if exe_path.exists():
+        st.caption(f"打包好的 exe 路径：{exe_path}")
+    else:
+        st.caption("项目根目录没有找到打包好的 exe，请使用上面的 desktop.py 命令。")
+    if st.button("复制启动命令", key="copy_desktop_command"):
+        if copy_text_to_clipboard(desktop_command):
+            st.success("启动命令已复制到剪贴板。")
+        else:
+            st.info("当前环境不能写剪贴板，请手动复制上面的命令。")
+    st.divider()
+
+    st.subheader("2. 🖼️ 图片转文字")
+    st.caption("用 RapidOCR 把图片里的文字取出来，可修改后按现有规则整理并保存成一条资料。")
+    ocr_version = st.session_state.get("tools_ocr_version", 0)
+    tool_ocr_upload = st.file_uploader(
+        "上传图片（png/jpg/jpeg/webp，≤5MB）",
+        type=["png", "jpg", "jpeg", "webp"],
+        key=f"tools_ocr_upload_{ocr_version}",
+    )
+    if st.button("识别图片文字", key=f"tools_ocr_recognize_{ocr_version}"):
+        problem = validate_ocr_upload(tool_ocr_upload)
+        if problem:
+            st.warning(problem)
+        else:
+            recognized, error = recognize_image(tool_ocr_upload.getvalue())
+            if error:
+                st.warning(error)
+            elif not recognized.strip():
+                st.warning("没有识别出文字，请换一张清晰的图片。")
+            else:
+                st.session_state[f"tools_ocr_text_{ocr_version}"] = recognized
+    ocr_text_key = f"tools_ocr_text_{ocr_version}"
+    if ocr_text_key in st.session_state:
+        tool_ocr_text = st.text_area("识别出的文字（可修改）", key=ocr_text_key)
+        if st.button("自动整理并保存", key=f"tools_ocr_save_{ocr_version}"):
+            content = tool_ocr_text.strip()
+            if not content:
+                st.warning("识别文字不能为空。")
+            elif tool_ocr_upload is None:
+                st.warning("请重新上传原图后再保存，才能保留 OCR 原图。")
+            else:
+                problem = validate_ocr_upload(tool_ocr_upload)
+                if problem:
+                    st.warning(problem)
+                else:
+                    source_image, _ = copy_upload(tool_ocr_upload)
+                    result = organize(content, user_id)
+                    add_record(
+                        user_id,
+                        "text",
+                        content,
+                        result["title"],
+                        result["tags"],
+                        result["summary"],
+                        source_image,
+                    )
+                    st.session_state.tools_ocr_version = ocr_version + 1
+                    st.session_state.flash = (
+                        "success",
+                        "已把识别文字存进资料库（自动整理标题、摘要、标签）。",
+                    )
+                    st.rerun()
+    st.divider()
+
+    st.subheader("3. 🌐 翻译")
+    st.caption("把一段文字翻译成目标语言；使用当前 API 渠道，译文可修改并保存成资料。")
+    translate_input = st.text_area("要翻译的文字", key="tools_translate_input")
+    translate_target = st.text_input("目标语言", value="中文", key="tools_translate_target")
+    if st.button("翻译", key="tools_translate_button"):
+        content = translate_input.strip()
+        if not content:
+            st.warning("请先输入需要翻译的文字。")
+        else:
+            result, error = translate_text(content, translate_target, user_id)
+            if error:
+                st.session_state.tools_translate_result = content
+                st.session_state.tools_translate_notice = (
+                    "warning",
+                    f"翻译失败（{error}），已显示原文。",
+                )
+            else:
+                st.session_state.tools_translate_result = result
+                st.session_state.tools_translate_notice = (
+                    "success",
+                    f"翻译完成（目标语言：{translate_target.strip() or '中文'}）。",
+                )
+    translate_notice = st.session_state.pop("tools_translate_notice", None)
+    if translate_notice:
+        getattr(st, translate_notice[0])(translate_notice[1])
+    if "tools_translate_result" in st.session_state:
+        st.text_area("翻译结果（可修改）", key="tools_translate_result")
+        if st.button("存进资料库", key="tools_translate_save"):
+            result = st.session_state.get("tools_translate_result", "").strip()
+            if not result:
+                st.warning("翻译结果为空，不能保存。")
+            else:
+                organized = organize(result, user_id)
+                add_record(
+                    user_id, "text", result,
+                    organized["title"] or "翻译结果",
+                    organized["tags"], organized["summary"],
+                )
+                st.session_state.flash = ("success", "翻译结果已存进资料库。")
+                st.rerun()
+    st.divider()
+
+    st.subheader("4. 🔗 链接总结")
+    st.caption(
+        "粘贴公开网页链接，用 requests 取标题和正文，再走当前 API 渠道生成摘要与要点；"
+        "只抓公开 HTML 页面，不模拟登录、不下载视频、不绕过付费，抓取超时 15 秒。"
+    )
+    link_input = st.text_input(
+        "公开网页链接", key="tools_link_input", placeholder="https://example.com/article"
+    )
+    if st.button("抓取并总结", key="tools_link_button"):
+        for stale_key in (
+            "tools_link_title", "tools_link_summary", "tools_link_points",
+            "tools_link_url", "tools_link_notice",
+        ):
+            st.session_state.pop(stale_key, None)
+        page, error = fetch_public_page(link_input)
+        if error:
+            st.warning(error)
+        else:
+            result, ai_error = ai_summarize_link(
+                user_id, page["url"], page["title"], page["text"]
+            )
+            if ai_error:
+                result = local_link_summary(page["text"])
+                st.session_state.tools_link_notice = (
+                    "warning",
+                    f"AI 总结失败（{ai_error}），已退回本地规则摘要。",
+                )
+            else:
+                st.session_state.tools_link_notice = ("success", "链接总结完成，可修改后保存。")
+            st.session_state.tools_link_title = page["title"]
+            st.session_state.tools_link_summary = result["summary"]
+            st.session_state.tools_link_points = "\n".join(result["points"])
+            st.session_state.tools_link_url = page["url"]
+    link_notice = st.session_state.pop("tools_link_notice", None)
+    if link_notice:
+        getattr(st, link_notice[0])(link_notice[1])
+    if "tools_link_url" in st.session_state:
+        st.text_input("网页标题（可修改）", key="tools_link_title")
+        st.text_area("摘要（可修改）", key="tools_link_summary")
+        st.text_area("要点（每行一条，可修改）", key="tools_link_points")
+        link_url = st.session_state.get("tools_link_url", "")
+        st.caption(f"来源：{link_url}")
+        if st.button("保存为一条资料", key="tools_link_save"):
+            title = st.session_state.get("tools_link_title", "").strip() or "网页总结"
+            summary = st.session_state.get("tools_link_summary", "").strip()
+            points = [
+                line.strip().lstrip("-• ").strip()
+                for line in st.session_state.get("tools_link_points", "").splitlines()
+                if line.strip()
+            ]
+            content = summary
+            if points:
+                content += "\n\n要点：\n" + "\n".join(f"- {point}" for point in points)
+            if not content.strip():
+                st.warning("摘要和要点都是空的，不能保存。")
+            else:
+                organized = organize(content, user_id)
+                add_record(
+                    user_id, "text", content, title, organized["tags"], summary,
+                    source_url=link_url,
+                )
+                st.session_state.flash = ("success", "网页总结已存进资料库，来源链接已记录。")
+                st.rerun()
+    st.divider()
+
+
+def show_settings(user):
+    """画出设置页：管理多个 API 渠道，选择一个当前使用并测试连接。"""
+    user_id = user["id"]
+    st.title("⚙️ 设置")
+    st.subheader("个人头像")
+    st.markdown(
+        f"{avatar_html(user_id, 72)} <span style='font-size:20px;font-weight:bold;'>"
+        f"{html.escape(user['username'])}</span>",
+        unsafe_allow_html=True,
+    )
+    avatar_version = st.session_state.get("avatar_version", 0)
+    with st.form(f"avatar_form_{avatar_version}", enter_to_submit=False):
+        avatar_upload = st.file_uploader(
+            "上传头像（png / jpg，≤2MB）",
+            type=["png", "jpg"],
+            key=f"avatar_upload_{avatar_version}",
+        )
+        avatar_clicked = st.form_submit_button("保存头像")
+    if avatar_clicked:
+        ok, message = save_avatar(user_id, avatar_upload)
+        if ok:
+            st.session_state.avatar_version = avatar_version + 1
+            st.session_state.flash = ("success", message)
+            st.rerun()
+        else:
+            st.warning(message)
+    st.caption("没有头像时显示用户名首字色块；头像图片保存在本机 data/avatars。")
+    st.divider()
+    st.subheader("🎨 外观")
+    current_theme_key = user.get("theme") if user.get("theme") in THEME_LABELS else DEFAULT_THEME
+    current_font_key = user.get("font_size") if user.get("font_size") in FONT_SIZE_LABELS else DEFAULT_FONT_SIZE
+    theme_options = [THEME_LABELS[key] for key in THEME_LABELS]
+    font_options = [FONT_SIZE_LABELS[key] for key in FONT_SIZE_LABELS]
+    with st.form("appearance_form"):
+        theme_label = st.selectbox(
+            "主题颜色", theme_options, index=list(THEME_LABELS).index(current_theme_key),
+            key="appearance_theme",
+        )
+        font_label = st.selectbox(
+            "字体大小", font_options, index=list(FONT_SIZE_LABELS).index(current_font_key),
+            key="appearance_font_size",
+        )
+        appearance_saved = st.form_submit_button("保存外观")
+    if appearance_saved:
+        if save_appearance(
+            user_id, THEME_LABEL_TO_KEY[theme_label], FONT_SIZE_LABEL_TO_KEY[font_label]
+        ):
+            st.session_state.flash = ("success", "外观已保存，刷新后仍按你的账号生效。")
+            st.rerun()
+        st.warning("外观保存失败。")
+    st.caption("默认黑色主题 + 中号字；主题颜色和字体大小按账号存进 users 表，登录/刷新自动套用。")
+    st.divider()
+    st.subheader("模型与 API")
+    st.caption(
+        "每个账号可以保存多个渠道；API Key 只存本机 data.db，输入框是密码框，"
+        "不会显示明文、不写日志，也不导出到 Markdown。"
+    )
+    channels = list_channels(user_id)
+    current = next((item for item in channels if item["is_current"]), None)
+    if current is None:
+        st.info("还没有当前 API 渠道，请在下面新增或设一个当前使用。")
+    else:
+        st.markdown(
+            f"**当前使用：** {current['name']} · "
+            f"{API_TYPE_LABELS.get(current['kind'], current['kind'])} · "
+            f"`{current['base_url']}` · `{current['model']}`"
+        )
+        st.caption("API Key：" + ("已保存（不显示明文）" if current["has_key"] else "未填写"))
+        if st.button("测试连接", key="test_current_channel"):
+            channel = get_current_channel(user_id)
+            reply, error = channel_chat(
+                channel, [{"role": "user", "content": "你好"}], timeout=15, max_tokens=64
+            )
+            if error:
+                st.error(f"连接失败：{error}")
+            else:
+                st.success(f"连接成功，模型回复：{reply[:200]}")
+
+    with st.expander("➕ 新增渠道"):
+        with st.form("add_channel_form", enter_to_submit=False):
+            new_name = st.text_input("名称", key="new_channel_name")
+            new_kind_label = st.selectbox(
+                "类型", list(API_TYPE_LABELS.values()), key="new_channel_kind"
+            )
+            new_base_url = st.text_input(
+                "API 地址（Base URL）", value=DEFAULT_CHANNEL_BASE_URL, key="new_channel_base_url"
+            )
+            new_model = st.text_input(
+                "模型名", value=DEFAULT_CHANNEL_MODEL, key="new_channel_model"
+            )
+            new_api_key = st.text_input(
+                "API Key",
+                type="password",
+                key="new_channel_key",
+                help="只写入本机数据库用于请求，不会显示明文。",
+            )
+            add_clicked = st.form_submit_button("新增渠道", key="add_channel_submit")
+        if add_clicked:
+            try:
+                add_channel(
+                    user_id,
+                    new_name,
+                    API_LABEL_TO_TYPE[new_kind_label],
+                    new_base_url,
+                    new_model,
+                    new_api_key,
+                )
+            except ValueError as exc:
+                st.warning(str(exc))
+            else:
+                st.session_state.flash = ("success", f"已新增渠道「{new_name.strip()}」。")
+                st.rerun()
+
+    st.markdown("#### 已有渠道")
+    if not channels:
+        st.info("还没有渠道。")
+    for channel in channels:
+        kind_label = API_TYPE_LABELS.get(channel["kind"], channel["kind"])
+        title = f"{channel['name']} {'（当前使用）' if channel['is_current'] else ''} · {kind_label}"
+        with st.expander(title):
+            st.caption("API Key：" + ("已保存（不显示明文）" if channel["has_key"] else "未填写"))
+            channel_id = channel["id"]
+            with st.form(f"edit_channel_form_{channel_id}", enter_to_submit=False):
+                edit_name = st.text_input(
+                    "名称", value=channel["name"], key=f"edit_channel_name_{channel_id}"
+                )
+                labels = list(API_TYPE_LABELS.values())
+                edit_kind_label = st.selectbox(
+                    "类型",
+                    labels,
+                    index=labels.index(kind_label) if kind_label in labels else 0,
+                    key=f"edit_channel_kind_{channel_id}",
+                )
+                edit_base_url = st.text_input(
+                    "API 地址（Base URL）",
+                    value=channel["base_url"],
+                    key=f"edit_channel_base_url_{channel_id}",
+                )
+                edit_model = st.text_input(
+                    "模型名", value=channel["model"], key=f"edit_channel_model_{channel_id}"
+                )
+                edit_api_key = st.text_input(
+                    "API Key（留空表示不修改）",
+                    type="password",
+                    value="",
+                    key=f"edit_channel_key_{channel_id}",
+                    help="这里永远是空的；已保存的 Key 不会显示。填新 Key 才会覆盖。",
+                )
+                save_channel = st.form_submit_button("保存修改", key=f"save_channel_{channel_id}")
+            if save_channel:
+                try:
+                    update_channel(
+                        user_id,
+                        channel_id,
+                        edit_name,
+                        API_LABEL_TO_TYPE[edit_kind_label],
+                        edit_base_url,
+                        edit_model,
+                        edit_api_key,
+                    )
+                except ValueError as exc:
+                    st.warning(str(exc))
+                else:
+                    st.session_state.flash = ("success", "渠道修改已保存。")
+                    st.rerun()
+            col_use, col_delete, _ = st.columns([1, 1, 3])
+            if channel["is_current"]:
+                col_use.caption("当前正在使用")
+            elif col_use.button("设为当前使用", key=f"use_channel_{channel_id}"):
+                if set_current_channel(user_id, channel_id):
+                    st.session_state.flash = ("success", f"当前渠道已切换为「{channel['name']}」。")
+                else:
+                    st.session_state.flash = ("warning", "切换失败，渠道不存在。")
+                st.rerun()
+            if col_delete.button("删除渠道", key=f"delete_channel_{channel_id}"):
+                delete_channel(user_id, channel_id)
+                st.session_state.flash = ("success", f"已删除渠道「{channel['name']}」。")
+                st.rerun()
+    st.divider()
+    st.subheader("💬 意见反馈")
+    my_feedback = list_feedback(user_id, is_admin=False)
+    st.caption(f"你已提交 {len(my_feedback)} 条反馈；导出只包含本人的反馈和状态，不含联系方式。")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    st.download_button(
+        "导出我的反馈",
+        data=export_my_feedback_txt(user_id),
+        file_name=f"我的反馈_{stamp}.txt",
+        mime="text/plain",
+        key="export_my_feedback",
+    )
+    st.divider()
+    st.subheader("📱 下载安卓版")
+    apk_url = (APK_URL or "").strip()
+    if apk_url:
+        st.link_button("下载安卓版", apk_url)
+    else:
+        st.info(APK_PENDING_TEXT)
+
+
+def show_feedback(user):
+    """画出意见反馈页：提交表单，普通用户看自己的状态，管理员可处理全部反馈。"""
+    user_id = user["id"]
+    is_admin = bool(user["is_admin"])
+    st.title("💬 意见反馈")
+    st.caption("反馈只保存在本机 data.db，不联网、不发邮件。登录后才能提交。")
+    version = st.session_state.get("feedback_form_version", 0)
+    with st.form(f"feedback_form_{version}", enter_to_submit=False):
+        feedback_kind = st.selectbox(
+            "类型",
+            FEEDBACK_KINDS,
+            index=None,
+            placeholder="请选择反馈类型",
+            key=f"feedback_kind_{version}",
+        )
+        feedback_title = st.text_input(
+            f"标题（必填，≤{FEEDBACK_TITLE_MAX} 字）", key=f"feedback_title_{version}"
+        )
+        feedback_content = st.text_area(
+            f"内容（必填，≤{FEEDBACK_CONTENT_MAX} 字）",
+            key=f"feedback_content_{version}",
+            height=140,
+        )
+        feedback_contact = st.text_input(
+            "联系方式（选填）", key=f"feedback_contact_{version}"
+        )
+        feedback_anonymous = st.checkbox(
+            "是否匿名（默认否；匿名后列表和详情不显示用户名）",
+            value=False,
+            key=f"feedback_anonymous_{version}",
+        )
+        feedback_submitted = st.form_submit_button("提交反馈")
+    if feedback_submitted:
+        ok, message = add_feedback(
+            user_id,
+            feedback_kind,
+            feedback_title,
+            feedback_content,
+            feedback_contact,
+            feedback_anonymous,
+        )
+        if ok:
+            st.session_state.feedback_form_version = version + 1
+            st.session_state.flash = ("success", message)
+            st.rerun()
+        st.warning(message)
+
+    st.divider()
+    items = list_feedback(user_id, is_admin=is_admin)
+    st.subheader(f"{'全部反馈（管理员）' if is_admin else '我的反馈'}（{len(items)} 条）")
+    if not items:
+        st.info("还没有反馈。")
+        return
+    for item in items:
+        with st.container(border=True):
+            st.subheader(f"#{item['id']} · {item['title']}")
+            if is_admin:
+                display_name = "匿名用户" if item["anonymous"] else (item.get("username") or "未知用户")
+                st.caption(
+                    f"类型：{item['kind']} · 状态：{item['status']} · 提交人：{display_name}"
+                    f" · 时间：{item['created_at']}"
+                )
+            else:
+                st.caption(f"类型：{item['kind']} · 状态：{item['status']} · 时间：{item['created_at']}")
+            st.write("内容：" + item["content"])
+            if is_admin:
+                st.caption("联系方式：" + (item["contact"] or "未填"))
+                with st.form(f"feedback_admin_form_{item['id']}", enter_to_submit=False):
+                    new_status = st.selectbox(
+                        "处理状态",
+                        FEEDBACK_STATUSES,
+                        index=FEEDBACK_STATUSES.index(item["status"])
+                        if item["status"] in FEEDBACK_STATUSES else 0,
+                        key=f"feedback_admin_status_{item['id']}",
+                    )
+                    admin_note = st.text_area(
+                        "管理员备注", value=item["admin_note"],
+                        key=f"feedback_admin_note_{item['id']}",
+                    )
+                    feedback_saved = st.form_submit_button(
+                        "保存处理", key=f"feedback_admin_save_{item['id']}"
+                    )
+                if feedback_saved:
+                    if admin_update_feedback(user_id, item["id"], new_status, admin_note):
+                        st.session_state.flash = (
+                            "success", f"反馈 #{item['id']} 已更新为「{new_status}」。"
+                        )
+                        st.rerun()
+                    st.warning("反馈更新失败。")
+            elif item.get("admin_note"):
+                st.caption("管理员备注：" + item["admin_note"])
+
+
+def show_help():
+    """画出页面内的使用说明。"""
+    st.title("📖 使用说明")
+    st.markdown(USAGE_TEXT)
+
+
+def main():
+    """画出应用入口：未登录只显示登录/注册，登录后按导航显示各页面。"""
+    st.set_page_config(
+        page_title="拾知",
+        page_icon=str(APP_ICON) if APP_ICON.exists() else "📚",
+    )
+    init_db()
+    if st.session_state.get("do_logout"):
+        for key in list(st.session_state.keys()):
+            st.session_state.pop(key)
+        st.rerun()
+    user = get_user(st.session_state.get("user_id"))
+    if user is None:
+        st.session_state.pop("user_id", None)
+        st.session_state.pop("username", None)
+        apply_appearance()
+        show_auth()
+        return
+    apply_appearance(user)
+    page = show_sidebar(user)
+    show_flash()
+    show_share_confirmation(user)
+    clear_key = st.session_state.pop("clear_comment_key", None)
+    if clear_key:
+        st.session_state.pop(clear_key, None)
+    raw_share = st.query_params.get("share")
+    if isinstance(raw_share, list):
+        raw_share = raw_share[0] if raw_share else ""
+    if raw_share:
+        try:
+            share_focus = int(str(raw_share))
+        except (TypeError, ValueError):
+            share_focus = 0
+        if share_focus:
+            show_share_zone(user, focus_id=share_focus)
+            return
+    if page == "我的资料":
+        show_my_records(user)
+    elif page == "分享区":
+        show_share_zone(user)
+    elif page == "个人主页":
+        show_home(user)
+    elif page == "思维导图":
+        show_mindmap(user)
+    elif page == "功能运行":
+        show_tools(user)
+    elif page == "设置":
+        show_settings(user)
+    elif page == "意见反馈":
+        show_feedback(user)
+    elif page == "使用说明":
+        show_help()
+    elif page == "管理" and user["is_admin"]:
+        show_admin(user)
+
+
+if __name__ == "__main__":
+    main()
