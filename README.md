@@ -28,6 +28,21 @@
 - **公网体验实例数据可能重置**：数据目录是平台容器的 `/tmp/shizhi-data`。要长期保存，请用下面的自托管云版，或定期用资料导出的 Markdown/备份保存；重要资料不要只存在这一个实例。
 - 需要长期/大量使用或自己的数据边界：使用自托管云版，把自己的 `SHIZHI_DATA_DIR` 指到自己的服务器持久卷。
 
+
+## 下载 App：两个 APK
+
+| 版本 | 下载 | 用途 |
+|---|---|---|
+| **设备版 APK（离线）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk> | Android，内置设备版页面，数据在手机本地 IndexedDB，不需要服务器或 API |
+| **云版 APK（可填服务器）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk> | Android，首次启动显示「云端服务器地址」填写；默认公共云版，也可填自己的自托管地址 |
+
+- 两个应用 ID 不同，可同时安装；**测试签名**，安装时需允许未知来源，不是应用商店版。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
+- 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
+- 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
+- Windows 悬浮窗下载：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-float-windows.zip>。
+
+云版「功能运行」新增「1. 🪟 悬浮窗」；「我的资料」新增 JSON 备份导出/导入（兼容设备版、含附件、追加不覆盖）；云版设置显示部署自检与服务器填写。
+
 ## 设备版（本地离线 PWA）
 
 地址：<https://luo-yun-yan.github.io/acquire-knowledge/web/> （GitHub Pages 只托管静态文件，不存用户数据）。
