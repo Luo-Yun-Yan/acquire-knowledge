@@ -1,0 +1,15 @@
+services:
+  shizhi:
+    build: .
+    image: shizhi-cloud:local
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      SHIZHI_DATA_DIR: /var/lib/shizhi
+      SHIZHI_DEVICE_URL: ${SHIZHI_DEVICE_URL:-https://luo-yun-yan.github.io/acquire-knowledge/web/}
+    volumes:
+      - shizhi-data:/var/lib/shizhi
+
+volumes:
+  shizhi-data:

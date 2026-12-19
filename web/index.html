@@ -4,8 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1115">
-  <meta name="description" content="拾知网页版：数据只存在手机浏览器 IndexedDB 中的本地资料库。">
-  <title>拾知 · 网页版</title>
+  <meta name="description" content="拾知设备版：纯静态离线资料库，数据只存在使用者自己设备的浏览器 IndexedDB。">
+  <title>拾知 · 设备版</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="拾知设备版">
   <link rel="stylesheet" href="./style.css">
   <script src="./app.js" defer></script>
 </head>
@@ -14,14 +19,14 @@
     <div class="brand">
       <span class="logo" aria-hidden="true">拾</span>
       <div>
-        <h1>拾知 · 网页版</h1>
-        <p>离线资料库 · 数据只在这台浏览器的 IndexedDB</p>
+        <h1>拾知 · 设备版</h1>
+        <p>本地离线 · 数据只在这台设备的浏览器 IndexedDB</p>
       </div>
     </div>
   </header>
 
   <main class="container">
-    <p class="intro">手机不靠电脑也能用：添加文字、图片、文件或视频，搜索、筛选、备份都在本机浏览器完成。</p>
+    <p class="intro">手机不靠电脑也能用：添加文字、图片、文件或视频，搜索、筛选、备份都只在你自己的设备浏览器完成，不上传任何服务器。</p>
 
     <details class="panel" id="addPanel">
       <summary>➕ 添加一条资料</summary>
@@ -90,6 +95,11 @@
                 <option value="white">白色</option>
                 <option value="blue">蓝色</option>
                 <option value="green">绿色</option>
+                <option value="red">红色</option>
+                <option value="orange">橙色</option>
+                <option value="yellow">黄色</option>
+                <option value="purple">紫色</option>
+                <option value="custom">自定义</option>
               </select>
             </label>
             <label class="field"><span>字体大小</span>
@@ -100,6 +110,17 @@
               </select>
             </label>
           </div>
+          <fieldset class="custom-colors" id="customThemeFields" hidden>
+            <legend>自定义组合颜色</legend>
+            <p class="hint">仅在主题选择「自定义」时使用；边框、侧栏、输入框、按钮、主色上的文字会自动推导。</p>
+            <div class="grid-two">
+              <label class="field"><span>背景色</span><input type="color" id="customBg" value="#0f1115"></label>
+              <label class="field"><span>面板/卡片色</span><input type="color" id="customPanel" value="#171c24"></label>
+              <label class="field"><span>主色</span><input type="color" id="customPrimary" value="#60a5fa"></label>
+              <label class="field"><span>正文颜色</span><input type="color" id="customText" value="#f5f7fa"></label>
+              <label class="field"><span>辅助文字颜色</span><input type="color" id="customMuted" value="#b8c4d4"></label>
+            </div>
+          </fieldset>
           <hr class="divider">
           <label class="field"><span>DeepSeek API Key（只保存在这个浏览器）</span>
             <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
@@ -114,7 +135,11 @@
       </div>
     </details>
 
-    <p class="footer-note">手机脱离电脑使用时打开这个网页版（可部署 GitHub Pages）；它和电脑上的 Streamlit 本机版数据不互通。</p>
+    <div class="version-links">
+      <p>当前网址：<span id="currentUrl"></span></p>
+      <p>需要多设备使用或公开分享？<a href="https://github.com/Luo-Yun-Yan/acquire-knowledge#readme" target="_blank" rel="noopener">了解自托管云版 →</a> 由你自己部署到你的云服务器，数据只在你自己的服务器。</p>
+      <p>安装成应用：Chrome / Edge 菜单 →「安装应用」或「添加到主屏幕」。设备版可离线使用，数据不会上传；两版数据不互通，可用导出 JSON 备份。</p>
+    </div>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

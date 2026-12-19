@@ -22,12 +22,14 @@ from uuid import uuid4
 import requests
 import streamlit as st
 
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "data.db"
-FILES_DIR = BASE_DIR / "data" / "files"
-AVATARS_DIR = BASE_DIR / "data" / "avatars"
-VIDEOS_DIR = BASE_DIR / "data" / "videos"
-SHARE_UPLOADS_DIR = BASE_DIR / "data" / "share_uploads"
+APP_DIR = Path(__file__).resolve().parent
+_DATA_DIR_TEXT = (os.environ.get("SHIZHI_DATA_DIR") or "").strip()
+DATA_DIR = Path(_DATA_DIR_TEXT).expanduser().resolve() if _DATA_DIR_TEXT else None
+DB_PATH = DATA_DIR / "data.db" if DATA_DIR is not None else None
+FILES_DIR = DATA_DIR / "data" / "files" if DATA_DIR is not None else None
+AVATARS_DIR = DATA_DIR / "data" / "avatars" if DATA_DIR is not None else None
+VIDEOS_DIR = DATA_DIR / "data" / "videos" if DATA_DIR is not None else None
+SHARE_UPLOADS_DIR = DATA_DIR / "data" / "share_uploads" if DATA_DIR is not None else None
 TYPE_NAMES = {"text": "文本", "image": "图片", "file": "文件", "video": "视频"}
 AI_URL = "https://api.deepseek.com/chat/completions"
 AI_MODEL = "deepseek-flash"
@@ -37,11 +39,10 @@ DEFAULT_CHANNEL_MODEL = "deepseek-flash"
 API_TYPE_LABELS = {"deepseek": "DeepSeek", "openai": "其他 OpenAI 兼容接口"}
 API_LABEL_TO_TYPE = {label: kind for kind, label in API_TYPE_LABELS.items()}
 LOCAL_USERNAME = "local"
-LOCAL_PASSWORD = "local1234"
 PBKDF2_ROUNDS = 200_000
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,20}$")
-MODULES_PATH = BASE_DIR / "modules.json"
-APP_ICON = BASE_DIR / "icon.png"
+MODULES_PATH = DATA_DIR / "modules.json" if DATA_DIR is not None else None
+APP_ICON = APP_DIR / "icon.png"
 DEFAULT_MODULES = {"ocr": False}
 OCR_MAX_BYTES = 5 * 1024 * 1024
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
@@ -52,8 +53,35 @@ FEEDBACK_KINDS = ["功能建议", "问题反馈", "其他"]
 FEEDBACK_STATUSES = ["未处理", "已处理"]
 FEEDBACK_TITLE_MAX = 50
 FEEDBACK_CONTENT_MAX = 1000
-APK_URL = ""
-APK_PENDING_TEXT = "安卓版正在准备中，暂时请用手机浏览器打开网页版并添加到主屏幕"
+DEVICE_EDITION_URL = (
+    os.environ.get("SHIZHI_DEVICE_URL")
+    or "https://luo-yun-yan.github.io/acquire-knowledge/web/"
+).strip()
+
+
+def data_dir_problem():
+    """检查 SHIZHI_DATA_DIR 是否已配置、独立且可写，返回问题文本，正常为空。"""
+    if DATA_DIR is None:
+        return (
+            "未配置 SHIZHI_DATA_DIR。请把环境变量 SHIZHI_DATA_DIR 设为服务器上独立的数据卷目录"
+            "（Docker 部署示例为 /var/lib/shizhi），再启动拾知云版。"
+        )
+    try:
+        root = APP_DIR.resolve()
+        if DATA_DIR == root or root in DATA_DIR.parents:
+            return (
+                "SHIZHI_DATA_DIR 不能位于代码目录或它的子目录内，"
+                "请改到服务器上的独立数据卷，例如 /var/lib/shizhi。"
+            )
+        if DATA_DIR.exists() and not DATA_DIR.is_dir():
+            return f"SHIZHI_DATA_DIR 指向的路径不是目录：{DATA_DIR}"
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        probe = DATA_DIR / ".write-check"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError as exc:
+        return f"SHIZHI_DATA_DIR 数据目录不可用：{DATA_DIR}（{exc}）"
+    return ""
 
 DEFAULT_TAGS = [
     ("课程", "放课表、上课安排、课程通知", "课表,上课,课程,通知"),
@@ -84,17 +112,29 @@ SHARE_VIDEO_MAX_BYTES = 100 * 1024 * 1024
 SHARE_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 SHARE_VIDEO_EXTS = (".mp4", ".webm")
 SHARE_CONFIRM_TEXT = (
-    "本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，"
+    "本条内容（标题、摘要、正文/图片/视频）将被上传并存放在你部署的云服务器上，"
     "用于在分享区公开展示。是否确认？"
 )
 SHARE_UNAVAILABLE_TEXT = "目前此功能还在规划，使用时间待定"
 DEFAULT_THEME = "black"
 DEFAULT_FONT_SIZE = "medium"
-THEME_LABELS = {"black": "黑", "white": "白", "blue": "蓝", "green": "绿"}
+THEME_LABELS = {
+    "black": "黑", "white": "白", "blue": "蓝", "green": "绿",
+    "red": "红", "orange": "橙", "yellow": "黄", "purple": "紫", "custom": "自定义",
+}
 THEME_LABEL_TO_KEY = {label: key for key, label in THEME_LABELS.items()}
 FONT_SIZE_LABELS = {"small": "小", "medium": "中", "large": "大"}
 FONT_SIZE_LABEL_TO_KEY = {label: key for key, label in FONT_SIZE_LABELS.items()}
 FONT_SIZE_PX = {"small": 14, "medium": 16, "large": 19}
+CUSTOM_THEME_KEYS = ("bg", "panel", "primary", "text", "muted")
+CUSTOM_THEME_LABEL_LIST = {
+    "bg": "背景色", "panel": "面板/卡片色", "primary": "主色",
+    "text": "正文颜色", "muted": "辅助文字颜色",
+}
+CUSTOM_THEME_DEFAULT = {
+    "bg": "#0f1115", "panel": "#171c24", "primary": "#60a5fa",
+    "text": "#f5f7fa", "muted": "#b8c4d4",
+}
 THEME_COLORS = {
     "black": {
         "bg": "#0f1115", "panel": "#171c24", "sidebar": "#121821", "text": "#f5f7fa",
@@ -120,94 +160,106 @@ THEME_COLORS = {
         "primary_fg": "#ffffff", "input": "#ffffff", "button": "#d1fae5",
         "button_fg": "#11351f", "scheme": "light",
     },
+    "red": {
+        "bg": "#fff1f2", "panel": "#ffffff", "sidebar": "#ffe4e6", "text": "#3b0a0a",
+        "muted": "#7f1d1d", "border": "#e8a3a3", "primary": "#b91c1c",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#fee2e2",
+        "button_fg": "#3b0a0a", "scheme": "light",
+    },
+    "orange": {
+        "bg": "#fff7ed", "panel": "#ffffff", "sidebar": "#ffedd5", "text": "#3b1a05",
+        "muted": "#7c4a1e", "border": "#f0b27a", "primary": "#c2410c",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#ffedd5",
+        "button_fg": "#3b1a05", "scheme": "light",
+    },
+    "yellow": {
+        "bg": "#fffbeb", "panel": "#ffffff", "sidebar": "#fef3c7", "text": "#332a00",
+        "muted": "#6b5600", "border": "#e5c76b", "primary": "#a16207",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#fef3c7",
+        "button_fg": "#332a00", "scheme": "light",
+    },
+    "purple": {
+        "bg": "#f5f3ff", "panel": "#ffffff", "sidebar": "#ede9fe", "text": "#2e1065",
+        "muted": "#5b3f8f", "border": "#c4b5fd", "primary": "#6d28d9",
+        "primary_fg": "#ffffff", "input": "#ffffff", "button": "#ede9fe",
+        "button_fg": "#2e1065", "scheme": "light",
+    },
 }
 
 USAGE_TEXT = r"""
+## 🧭 两个版本与数据归属
+- **当前页面是自托管云版**：账号、资料、上传附件、分享、评论、反馈、渠道配置只保存在部署者设置的 `SHIZHI_DATA_DIR`（Docker 数据卷）中，不写开发者电脑，也不依赖某个固定的云服务商。
+- **设备版**是纯静态 PWA：数据只存在使用者自己的手机或电脑浏览器 IndexedDB，没有云端账号和分享区。侧栏「打开拾知 · 设备版」可打开它。
+- 两版不自动同步；设备版可在设置里导出 JSON 自行备份。用户在云端版发布的内容只存在部署者自己的服务器。
+
 ## 📚 资料库
 - **位置**：左侧导航「我的资料」。
 - **作用**：保存、搜索、筛选和管理当前登录账号自己的学习资料。
-- **用法**：在添加资料区填标题、摘要、标签，粘贴文本或上传图片/文件；可以先用「自动整理」或「AI 整理」回填，再点「保存」。下方列表可以搜索、按标签筛选、导出 Markdown、分享或删除。
-- **注意**：标题和内容至少填一项；文本和普通上传请二选一。你只能看到和修改自己的资料。删除资料时会删除原文件和 OCR 原图；已经公开的分享副本是独立副本。开启 OCR 后，识别文字会回填到正文，原图副本记在 `records.source_image`。
+- **用法**：填标题、摘要、标签，粘贴文本或上传图片/文件/视频；可先用「自动整理」或「AI 整理」回填，再点保存。列表可搜索、按标签筛选、导出 Markdown、分享或删除。
+- **注意**：标题和内容至少填一项；文本和普通上传二选一。你只能看到和修改自己的资料。删除资料时会删除原文件和 OCR 原图；已经公开的分享副本是独立副本。
 
 ## 🏷️ 标签管理
-- **位置**：「我的资料」→「🏷️ 标签管理」展开区。
-- **作用**：自己定义类别（标签）、说明和关键词；这些标签也用于规则整理和思维导图分类。
-- **用法**：填新标签名、说明、关键词（逗号分隔），点「新增标签」；已有标签可以改说明/关键词后保存。删除标签要在「确认删除 / 取消」中确认。
-- **注意**：删除标签不会删除资料，只会从资料上摘掉这个标签，该资料在导图中会归到「未分类」。标签名在同一个账号下不能重复。
+- **位置**：「我的资料」→「🏷️ 标签管理」。
+- **作用**：自定义类别、说明和关键词，用于规则整理、分类热度和思维导图。
+- **用法**：填新标签名、说明、关键词（逗号分隔），点「新增标签」；已有标签可改说明/关键词后保存。删除前要确认。
+- **注意**：删除标签不删资料，只会摘掉资料上的该标签；同名标签在一个账号下不可重复。
 
-## 🪄 自动整理
-- **位置**：「我的资料」→ 添加资料区 →「自动整理」。
-- **作用**：用本地关键词规则，根据你的标签关键词推荐标题、摘要和标签。
-- **用法**：在「粘贴文本」输入内容，点「自动整理」，查看回填的标题、摘要、标签和命中理由；可以继续修改，再点「保存」。
-- **注意**：自动整理只是填表，不会自动保存到数据库。它是本地关键词规则，不理解上下文；没有命中关键词就没有推荐标签。
-
-## 🤖 AI 整理
-- **位置**：「我的资料」→ 添加资料区 →「AI 整理」；模型在「设置」→「模型与 API」里配置。
-- **作用**：用当前账号选中的 API 渠道（DeepSeek 或其他 OpenAI 兼容接口）生成标题、摘要和标签。
-- **用法**：先到「设置」新增渠道、填 API Key 并点「测试连接」，把要用的渠道设为当前使用；回到「我的资料」输入文本后点「AI 整理」。
-- **注意**：按钮始终显示，但没配置渠道、没填 Key、网络不通、Key 错、模型名错、超时或返回格式不对时会提示原因，并自动退回「自动整理」的本地规则结果。AI 只回填输入框，点「保存」才入库；标签只会从你已有标签里选。
+## 🪄 自动整理与 AI 整理
+- **位置**：「我的资料」添加区。
+- **作用**：本地关键词规则（自动整理）或当前 API 渠道（AI 整理）根据正文推荐标题、摘要、标签。
+- **用法**：输入文本后先点自动整理或 AI 整理，结果可修改，点保存才入库。AI 渠道到「设置 → 模型与 API」里新增和选择。
+- **注意**：没有 API Key、网络不通、Key/模型错误、超时或返回格式不对会提示原因并退回本地规则；AI 整理只回填输入框。API Key 只保存在部署者服务器的数据库里，密码框输入、不回显、不写日志、不导出。
 
 ## 🧠 思维导图
 - **位置**：左侧导航「思维导图」。
-- **作用**：把当前账号的资料按「标签 → 二级分组 → 标题」建成树形大纲。
-- **用法**：打开就自动生成；点「导出 .md」或「导出 .html」下载树形图。
-- **注意**：每次打开都从 `data.db` 重建，不需要选记录/标签或点重新生成。一级是标签；二级优先用记录的其他有效标签，其次用命中关键词，没有就用「未分类」。最近 24 小时新增的叶子标题前带「新」，HTML 中会变红。没有有效标签的记录归一级「未分类」。导出文件名带时间戳，不会写回旧导图文件。
+- **作用**：把当前账号资料按「标签 → 其他标签/命中关键词/未分类 → 标题」建成树形大纲。
+- **用法**：打开自动生成，可导出 .md/.html；最近 24 小时新增的标题前带「新」。
+- **注意**：每次打开从服务器数据库重建，不需要手动刷新。
 
 ## 🌐 分享区
 - **位置**：左侧导航「分享区」。
-- **作用**：不用搜索也能浏览其他用户公开分享的文本、图片、文件、视频，并进行点赞、收藏、关注作者、评论、转发链接等互动。
-- **用法**：顶部可切换「总热度区」「类热度区」「最新」，也可以输入关键词搜索。卡片上点「👍 点赞」「⭐ 收藏」「关注作者」「转发分享链接」「写评论」「举报」；自己的分享有「取消分享」。分享区顶部展开「📤 上传分享（文本 / 图片 / 文件 / 视频）」一份表单：选类型、填标题（必填，≤60 字）和正文（文本必填，其他可填说明），可选填标签，上传图片/文件/视频；文本直接用 `st.write`，图片用 `st.image`，文件用 `st.download_button`，视频用 `st.video`。图片支持 png/jpg/jpeg/gif/webp/bmp 且 ≤10MB；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB。图片、文件、视频存 `data/share_uploads/`，分享表记 `type`、`content`、`file_path`。原来的「上传视频到分享区」单独入口已删除。
-- **注意**：热度公式 = 浏览 + 点赞×2 + 收藏×3 + 评论×2。总热度区按这个公式从高到低排；类热度区按标签分类，类别名按该类总热度排序，类内分享也按热度排；最新按发布时间倒序。浏览数每个浏览器会话每条分享计一次。作者取消分享/删除内容时，会删掉评论、点赞、收藏记录和文件副本；关注是账号级，不会因为删一条分享而取消。
-- **分享前确认**：点「分享」会先出现确认框：「本条内容（标题、摘要、正文/图片/视频）将被上传并存放在开发者电脑上，用于在分享区公开展示。是否确认？」按钮只有「确认」「取消」。文本、图片、文件、视频四种上传都走这一确认流程：只有点「确认」才写入分享表、落盘附件；点「取消」不写入、不报错，并显示「目前此功能还在规划，使用时间待定」。未确认前分享功能不可用。
+- **作用**：浏览其他用户公开分享的文本、图片、文件、视频，并进行点赞、收藏、关注作者、评论、转发链接等互动。
+- **用法**：顶部可切换「总热度区」「类热度区」「最新」或搜索。分享区顶部只有一份「📤 上传分享（文本 / 图片 / 文件 / 视频）」表单：类型可选，标题必填（≤60 字），正文/说明与标签可选；图片 png/jpg/jpeg/gif/webp/bmp ≤10MB，文件任意类型 ≤50MB，视频 mp4/webm ≤100MB。确认后写入分享表并保存附件；列表按类型用 st.write/st.image/st.download_button/st.video 展示。
+- **注意**：文本、图片、文件、视频的分享附件保存在部署者服务器的 `data/share_uploads/`（在 SHIZHI_DATA_DIR 数据卷里）。热度 = 浏览 + 点赞×2 + 收藏×3 + 评论×2。作者可隐藏/取消隐藏自己的分享；浏览数每会话每条计一次；取消分享会清理评论、点赞、收藏和文件副本；关注是账号级。
+- **分享前确认**：提交后出现确认框：「本条内容（标题、摘要、正文/图片/视频）将被上传并存放在你部署的云服务器上，用于在分享区公开展示。是否确认？」只有「确认」「取消」；确认才写库、落盘附件；取消不写入、不报错。
 
 ## 🏠 个人主页
 - **位置**：左侧导航「个人主页」。
-- **作用**：查看自己或别人的主页信息、发布的帖子、分享的资料和上传的视频。
-- **用法**：顶部「查看谁的主页」切换用户；在自己的主页可以「写点什么」发帖（可带一张图片）、评论或删除自己的内容；也可以展开「上传视频到个人主页」上传 mp4/webm（≤100MB）。在别人的主页或分享卡片上可以点「关注作者」。
-- **注意**：主页显示上传的头像（没有头像显示用户名首字色块）。视频完整存 `data/videos`，确认分享后同时展示在个人主页和分享区。别人的帖子不能删除，但可以举报。
+- **作用**：查看自己或别人的主页、帖子、资料分享和上传视频；可发帖（带图）、评论、删除自己的内容、关注作者。
+- **注意**：主页内容是部署者服务器数据库里的数据；别人的帖子不能删除但可以举报。
 
 ## 🧰 功能运行
 - **位置**：左侧导航「功能运行」。
-- **作用**：集中使用悬浮窗、图片转文字、翻译和链接总结四个工具。
-- **用法**：
-  - **悬浮窗**：按页面上显示的 `desktop.py` 命令启动，或双击项目根目录的 `拾知悬浮窗.exe`；点「复制启动命令」复制命令。它和主程序共用同一个 `data.db`。
-  - **图片转文字**：上传 png/jpg/jpeg/webp 且 ≤5MB 的图片，点「识别图片文字」用 RapidOCR 识别；识别文字可以修改，点「自动整理并保存」用现有规则填标题/摘要/标签并保存。
-  - **翻译**：输入文字，目标语言默认「中文」，点「翻译」；结果可修改，点「存进资料库」保存。
-  - **链接总结**：粘贴公开网页链接，点「抓取并总结」；结果摘要和要点可修改，点「保存为一条资料」，来源记在 `records.source_url`。
-- **注意**：翻译和链接总结都走当前 API 渠道；失败会提示并退回原文/本地规则摘要，不崩。链接总结只抓公开 HTML 页面，拒绝本机/内网地址，不模拟登录、不下载视频、不绕过付费，抓取超时 15 秒；网页变了或取不到正文会有提示。
+- **作用**：集中使用图片转文字、翻译、链接总结。
+- **用法**：OCR 选图片后识别，可修改并保存；翻译输入文本后点翻译，可把译文保存为资料；链接总结粘贴公开网页链接，抓取后生成摘要/要点可修改保存。
+- **注意**：翻译/链接总结走当前 API 渠道，失败退回原文或本地规则摘要；链接总结只抓公开网页，拒绝本机和内网地址，不绕过付费。
 
 ## ⚙️ 设置
-- **位置**：左侧导航「设置」，包含「个人头像」和「模型与 API」两个区块。
-- **作用**：管理多个 API 渠道和头像。
-- **用法**：「模型与 API」里可以新增渠道，填名称、类型（DeepSeek / 其他 OpenAI 兼容接口）、API 地址（Base URL）、模型名、API Key；展开已有渠道可改信息、保存、设为当前使用或删除。点「测试连接」会用当前渠道发「你好」，成功显示模型回复，失败显示原因。「个人头像」上传 png/jpg（≤2MB）后点「保存头像」。
-- **注意**：每个账号默认有一个 DeepSeek 渠道，Base URL 为 `https://api.deepseek.com`，模型为 `deepseek-flash`；必须填 API Key 才能调用。API Key 只存在本机数据库、密码框输入，永远不显示明文、不写日志、不导出到 Markdown；编辑时 Key 留空表示不修改。渠道选择按账号存进 `data.db`。
-
-## 👤 账号
-- **位置**：首页未登录时的「登录 / 注册」页，以及左侧边栏。
-- **作用**：注册、登录、退出账号，隔离每个账号的私有资料。
-- **用法**：用户名 2–20 个字符，可以用字母、数字、汉字、下划线（不能纯空白、不能重名）；密码至少 8 位且同时包含字母和数字。注册后登录；侧边栏可退出，退出要再点「确认退出」。
-- **注意**：密码只存随机盐 + PBKDF2-HMAC-SHA256 哈希，不存明文。未登录看不到私有数据；别人知道你的资料 id 也取不到。默认旧账号 `local` 的初始密码是 `local1234` 且是管理员，仅用于本地接管旧数据，别在公网使用默认密码。
-## 📱 手机怎么访问
-- **同一 WiFi**：电脑和手机连同一个 WiFi；如果校园网/公司网有设备隔离，就让手机开热点、电脑连手机热点。
-- **启动**：在电脑双击 `手机访问.bat`，或在项目目录运行 `.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 0.0.0.0 --server.port 8501`。脚本会打印本机局域网 IPv4 与网址。
-- **手机打开**：手机浏览器打开 `http://<电脑IP>:8501`（例如 http://192.168.1.20:8501）；首次 Windows 防火墙弹窗请在「专用网络」点允许。
-- **添加到主屏幕**：Chrome/Edge 菜单 →「添加到主屏幕」。
-- **注意**：手机用 4G/5G 流量访问不了这个局域网地址；电脑睡眠会断开；本机版不通过公网暴露，外网访问只能内网穿透（cloudflared）或部署到服务器，本版不做。
-- **脱离电脑**：手机脱离电脑用走网页版（GitHub Pages）：https://luo-yun-yan.github.io/acquire-knowledge/web/ ，它跟本机版数据不互通。网页版的数据只在当前浏览器的 IndexedDB；换手机、清缓存、清站点数据都会丢，只有导出 JSON 能备份。
-- **安卓版**：设置页的「下载安卓版」目前显示准备中提示；APK_URL 为空，不自动下载、不后台推送。
+- **位置**：左侧导航「设置」。
+- **作用**：个人头像、外观、模型与 API 渠道、设备版入口。
+- **用法**：头像 png/jpg ≤2MB；「模型与 API」可新增/编辑/删除/设为当前渠道并测试连接；渠道默认 DeepSeek 地址、deepseek-flash；Key 留空表示不修改。设置保存后按账号存服务器数据库。
 
 ## 🎨 外观
 - **位置**：「设置」→「🎨 外观」。
-- **作用**：选择主题颜色（黑、白、蓝、绿）和字体大小（小、中、大）。
-- **用法**：选好后点「保存外观」。默认黑色主题 + 中号字，按账号存进 `users` 表，登录和刷新自动套用。
-- **注意**：用注入 CSS 实现，不改 `.streamlit/config.toml` 的全局主题；每个账号的偏好相互隔离。
+- **作用**：主题预设：黑、白、蓝、绿、红、橙、黄、紫；还可选择「自定义」组合 背景色、面板/卡片色、主色、正文颜色、辅助文字颜色。
+- **用法**：选预设直接保存。自定义时调 5 个 color_picker，点保存；边框/侧栏/输入/按钮/主色上文字自动推导。字体大小可小/中/大。
+- **注意**：保存前检查关键文字对比度，至少 4.5:1 才允许保存；默认黑色 + 中号字；外观按账号保存在服务器数据库。
 
 ## 💬 意见反馈
-- **位置**：左侧导航「意见反馈」；设置页底部可以「导出我的反馈」txt。
-- **作用**：向维护者提交功能建议、问题反馈或其他意见，只保存在本机 `data.db`，不联网不发邮件。
-- **用法**：选必填类型，填标题（≤50 字）、内容（≤1000 字）、联系方式（选填）和是否匿名，点「提交反馈」。普通用户看自己的反馈和状态；管理员看全部并可改「未处理/已处理」、写管理员备注。
-- **注意**：匿名反馈在列表和详情不显示用户名；联系方式只给管理员看，用户导出自己的反馈时不包含联系方式。空内容或超长会提示不能提交，提交成功会清空表单。
+- **位置**：左侧导航「意见反馈」；设置页底部可导出我的反馈。
+- **作用**：提交功能建议/问题反馈/其他意见（只保存在部署者服务器数据库，不对外发送）。
+- **用法**：选择类型，填标题（≤50 字）、内容（≤1000 字）、联系方式、是否匿名；提交后会清空。普通用户只看自己的反馈和状态；管理员看全部并可改状态/写管理员备注。
 
+## 👤 账号
+- **位置**：未登录时的登录/注册页。
+- **作用**：账号只存在部署者服务器的数据库；密码只存随机盐 + PBKDF2 哈希，不存明文。
+- **用法**：首次部署空数据库时，先由「创建管理员」设置管理员用户名和密码；之后可在「注册」页注册普通用户，再登录。
+- **注意**：管理员拥有反馈处理等权限，请不要在公开服务器使用弱密码；不提供任何默认管理员密码。
+
+## 📱 手机使用与设备版
+- 自托管云版：用手机浏览器打开部署者自己的云版地址即可；浏览器菜单「添加到主屏幕」可像 App 一样使用；数据在部署者的服务器，不存开发者电脑。
+- 设备版：在电脑或手机打开设备版网页（侧栏「打开拾知 · 设备版」或部署者的 GitHub Pages `/web/`）。它是 PWA，可安装到主屏幕，数据只在当前设备的浏览器；和云版不互通，可用「导出 JSON 备份」迁移自己的设备版资料。
+- 本版本不提供“手机访问电脑上的本机版”，也不提供开发者托管的公共演示实例；用户自己准备云服务器并部署自托管云版。
 """
 
 
@@ -224,6 +276,8 @@ def split_list(value):
 def load_modules():
     """读取 modules.json 的模块开关，缺失或损坏时回退为全部关闭。"""
     modules = dict(DEFAULT_MODULES)
+    if MODULES_PATH is None:
+        return modules
     try:
         loaded = json.loads(MODULES_PATH.read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
@@ -236,6 +290,8 @@ def load_modules():
 
 def save_modules(modules):
     """把模块开关写回 modules.json，成功返回 True。"""
+    if MODULES_PATH is None:
+        return False
     try:
         MODULES_PATH.write_text(
             json.dumps(modules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -245,11 +301,138 @@ def save_modules(modules):
         return False
 
 
-def appearance_css(theme=None, font_size=None):
+def valid_hex_color(value, fallback=None):
+    """校验 #RRGGBB 颜色，合法返回小写值，否则返回 fallback 或空字符串。"""
+    text = str(value or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        return text.lower()
+    return fallback if fallback is not None else ""
+
+
+def hex_to_rgb(value):
+    """把 #RRGGBB 颜色转成 0–255 的三通道元组。"""
+    text = valid_hex_color(value, "#000000").lstrip("#")
+    return tuple(int(text[index:index + 2], 16) for index in (0, 2, 4))
+
+
+def rgb_to_hex(rgb):
+    """把 0–255 的三通道转成 #rrggbb。"""
+    return "#" + "".join(f"{max(0, min(255, round(value))):02x}" for value in rgb)
+
+
+def mix_color(first, second, ratio):
+    """把 second 按 ratio(0–1) 混入 first，返回 #rrggbb。"""
+    left = hex_to_rgb(first)
+    right = hex_to_rgb(second)
+    return rgb_to_hex(tuple(a * (1 - ratio) + b * ratio for a, b in zip(left, right)))
+
+
+def relative_luminance(value):
+    """按 WCAG 相对亮度公式返回颜色的亮度。"""
+    channels = []
+    for part in hex_to_rgb(value):
+        channel = part / 255
+        channels.append(channel / 12.92 if channel <= 0.03928 else ((channel + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast_ratio(first, second):
+    """返回两种颜色的 WCAG 对比度。"""
+    high, low = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def best_text_on(color):
+    """在深色/白色正文色中挑选与底色对比度更高的一个。"""
+    dark = "#111827"
+    light = "#ffffff"
+    return dark if contrast_ratio(dark, color) >= contrast_ratio(light, color) else light
+
+
+def parse_custom_theme(raw):
+    """把 custom_theme 列表或 JSON 文本解析成五色字典，缺失或非法颜色回退默认。"""
+    if isinstance(raw, dict):
+        data = raw
+    else:
+        try:
+            data = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        key: valid_hex_color(data.get(key), CUSTOM_THEME_DEFAULT[key])
+        for key in CUSTOM_THEME_KEYS
+    }
+
+
+def build_custom_theme(raw):
+    """从 5 个自定义颜色推导侧栏、边框、输入、按钮等完整主题色。"""
+    colors = parse_custom_theme(raw)
+    background = colors["bg"]
+    panel = colors["panel"]
+    primary = colors["primary"]
+    text = colors["text"]
+    return {
+        "bg": background,
+        "panel": panel,
+        "sidebar": mix_color(panel, background, 0.40),
+        "text": text,
+        "muted": colors["muted"],
+        "border": mix_color(panel, text, 0.28),
+        "primary": primary,
+        "primary_fg": best_text_on(primary),
+        "input": mix_color(panel, background, 0.15),
+        "button": panel,
+        "button_fg": text,
+        "scheme": "light" if relative_luminance(background) > 0.4 else "dark",
+    }
+
+
+def validate_custom_theme(raw):
+    """检查自定义五色的格式和关键文字对比度，返回错误列表（空表示合格）。"""
+    if not isinstance(raw, dict):
+        return ["自定义配色数据无效。"]
+    errors = []
+    for key in CUSTOM_THEME_KEYS:
+        if not valid_hex_color(raw.get(key)):
+            errors.append(f"{CUSTOM_THEME_LABEL_LIST[key]}需要 #RRGGBB 格式。")
+    if errors:
+        return errors
+    colors = build_custom_theme(raw)
+    checks = [
+        ("正文/背景", colors["text"], colors["bg"]),
+        ("正文/面板", colors["text"], colors["panel"]),
+        ("辅助文字/背景", colors["muted"], colors["bg"]),
+        ("辅助文字/面板", colors["muted"], colors["panel"]),
+        ("主色按钮文字/主色", colors["primary_fg"], colors["primary"]),
+        ("按钮文字/按钮", colors["button_fg"], colors["button"]),
+    ]
+    for label, foreground, background in checks:
+        ratio = contrast_ratio(foreground, background)
+        if ratio < 4.5:
+            errors.append(f"{label}对比度不足（{ratio:.2f}:1，需要至少 4.5:1）。")
+    return errors
+
+
+def resolve_theme_colors(theme=None, custom_theme=None):
+    """返回最终使用的完整色板；自定义色不合法时回退默认黑色。"""
+    if theme == "custom":
+        try:
+            colors = parse_custom_theme(custom_theme)
+            if not validate_custom_theme(colors):
+                return build_custom_theme(colors)
+        except (TypeError, ValueError):
+            pass
+        return THEME_COLORS[DEFAULT_THEME]
+    return THEME_COLORS.get(theme, THEME_COLORS[DEFAULT_THEME])
+
+
+def appearance_css(theme=None, font_size=None, custom_theme=None):
     """返回按账号主题色和字体大小生成的注入 CSS，不修改 config.toml。"""
-    theme_key = theme if theme in THEME_COLORS else DEFAULT_THEME
+    theme_key = theme if theme in THEME_LABELS else DEFAULT_THEME
     size_key = font_size if font_size in FONT_SIZE_PX else DEFAULT_FONT_SIZE
-    color = THEME_COLORS[theme_key]
+    color = resolve_theme_colors(theme_key, custom_theme)
     px = FONT_SIZE_PX[size_key]
     return f"""<style>
 :root, .stApp {{
@@ -284,24 +467,38 @@ html, body, .stApp, [data-testid="stAppViewContainer"] {{ background-color: {col
 </style>"""
 
 
-def save_appearance(user_id, theme, font_size):
-    """把账号的主题色和字体大小存进 users 表，无效值回退默认。"""
-    theme = theme if theme in THEME_COLORS else DEFAULT_THEME
+def save_appearance(user_id, theme, font_size, custom_theme=None):
+    """把账号的主题色、字号和自定义五色存进 users 表，非法自定义色不保存。"""
+    theme = theme if theme in THEME_LABELS else DEFAULT_THEME
     font_size = font_size if font_size in FONT_SIZE_PX else DEFAULT_FONT_SIZE
+    custom_json = None
+    if theme == "custom":
+        if validate_custom_theme(custom_theme or {}):
+            return False
+        custom_json = json.dumps(parse_custom_theme(custom_theme), ensure_ascii=False)
+    elif custom_theme is not None:
+        custom_json = json.dumps(parse_custom_theme(custom_theme), ensure_ascii=False)
     with closing(sqlite3.connect(DB_PATH)) as conn:
-        cursor = conn.execute(
-            "UPDATE users SET theme = ?, font_size = ? WHERE id = ?",
-            (theme, font_size, user_id),
-        )
+        if custom_json is None:
+            cursor = conn.execute(
+                "UPDATE users SET theme = ?, font_size = ? WHERE id = ?",
+                (theme, font_size, user_id),
+            )
+        else:
+            cursor = conn.execute(
+                "UPDATE users SET theme = ?, font_size = ?, custom_theme = ? WHERE id = ?",
+                (theme, font_size, custom_json, user_id),
+            )
         conn.commit()
         return cursor.rowcount > 0
 
 
 def apply_appearance(user=None):
-    """按当前账号的 theme/font_size 注入 CSS；未设置用黑色主题、中号字。"""
+    """按当前账号的 theme/font_size/custom_theme 注入 CSS；未设置用黑色主题、中号字。"""
     theme = user.get("theme") if isinstance(user, dict) else DEFAULT_THEME
     font_size = user.get("font_size") if isinstance(user, dict) else DEFAULT_FONT_SIZE
-    st.markdown(appearance_css(theme, font_size), unsafe_allow_html=True)
+    custom_theme = user.get("custom_theme") if isinstance(user, dict) else None
+    st.markdown(appearance_css(theme, font_size, custom_theme), unsafe_allow_html=True)
 
 
 def load_ocr_engine():
@@ -702,7 +899,7 @@ def set_current_channel(user_id, channel_id):
 
 
 def init_db():
-    """初始化用户、标签和记录表，并把旧版数据迁移给 local 账号。"""
+    """初始化全部数据表；新库不创建默认账号，由首次设置页创建管理员。"""
     FILES_DIR.mkdir(parents=True, exist_ok=True)
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
     VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
@@ -743,12 +940,11 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'black'")
         if "font_size" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN font_size TEXT NOT NULL DEFAULT 'medium'")
+        if "custom_theme" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN custom_theme TEXT NOT NULL DEFAULT ''")
         local = conn.execute("SELECT id FROM users WHERE username = ?", (LOCAL_USERNAME,)).fetchone()
-        if local is None:
-            local_id = insert_user(conn, LOCAL_USERNAME, LOCAL_PASSWORD, is_admin=1, seed=not old_labels)
-        else:
-            local_id = local[0]
-        if old_labels:
+        local_id = local[0] if local is not None else None
+        if old_labels and local_id is not None:
             old = conn.execute("SELECT name, description, keywords FROM labels ORDER BY rowid").fetchall()
             conn.executemany(
                 "INSERT OR IGNORE INTO tags (user_id, name, description, keywords) VALUES (?, ?, ?, ?)",
@@ -949,7 +1145,8 @@ def migrate_records(conn, local_id):
         conn.execute("ALTER TABLE records ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
     if "hidden" not in cols:
         conn.execute("ALTER TABLE records ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
-    conn.execute("UPDATE records SET user_id = ? WHERE user_id IS NULL OR user_id = 0", (local_id,))
+    if local_id is not None:
+        conn.execute("UPDATE records SET user_id = ? WHERE user_id IS NULL OR user_id = 0", (local_id,))
 
 
 def migrate_records_video(conn):
@@ -1721,7 +1918,7 @@ def save_avatar(user_id, upload):
             conn.commit()
         old = (row[0] or "").strip()
         if old and old != relative:
-            old_path = BASE_DIR / old
+            old_path = DATA_DIR / old
             try:
                 old_path.resolve().relative_to(AVATARS_DIR.resolve())
                 old_path.unlink(missing_ok=True)
@@ -1745,7 +1942,7 @@ def avatar_html(user_id, size=30):
     initial = (username.strip() or "?")[0].upper()
     relative = (user.get("avatar_path") or "").strip()
     if relative:
-        path = BASE_DIR / relative
+        path = DATA_DIR / relative
         try:
             data = path.read_bytes()
             mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
@@ -1787,7 +1984,7 @@ def create_share(user_id, record_id):
         return False, f"内容包含不当关键词「{blocked}」，不能分享到公开区。"
     share_content = record["content"]
     if record["type"] in ("image", "file"):
-        source = BASE_DIR / record["content"]
+        source = DATA_DIR / record["content"]
         if not source.exists():
             return False, "原文件不存在，不能分享。"
         FILES_DIR.mkdir(parents=True, exist_ok=True)
@@ -1795,7 +1992,7 @@ def create_share(user_id, record_id):
         shutil.copy2(source, FILES_DIR / copy_name)
         share_content = (Path("data") / "files" / copy_name).as_posix()
     elif record["type"] == "video":
-        source = BASE_DIR / record["content"]
+        source = DATA_DIR / record["content"]
         if not source.exists():
             return False, "视频原文件不存在，不能分享。"
         VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
@@ -2033,44 +2230,6 @@ def build_share_link(share_id):
         pass
     return f"http://{host}/?share={int(share_id)}"
 
-
-def get_lan_ipv4_addresses():
-    """返回本机所有非环回 IPv4 地址（含 WLAN 与以太网），去重且取不到返回空列表。"""
-    candidates = []
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            candidates.append(info[4][0])
-    except OSError:
-        pass
-    try:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        probe.settimeout(0.3)
-        try:
-            probe.connect(("8.8.8.8", 80))
-            candidates.append(probe.getsockname()[0])
-        finally:
-            probe.close()
-    except OSError:
-        pass
-    result = []
-    for value in candidates:
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError:
-            continue
-        if (
-            address.version == 4 and not address.is_loopback
-            and not address.is_link_local and not address.is_unspecified
-            and not address.is_multicast and str(address) not in result
-        ):
-            result.append(str(address))
-    return result
-
-
-def get_lan_ipv4():
-    """返回本机一个非环回的 IPv4 地址，取不到返回空字符串。"""
-    addresses = get_lan_ipv4_addresses()
-    return addresses[0] if addresses else ""
 
 def validate_video_upload(upload):
     """校验视频格式 mp4/webm 和不超过 100MB，合格返回空字符串。"""
@@ -2543,8 +2702,35 @@ def show_flash():
 
 
 def show_auth():
-    """未登录时显示登录和注册表单。"""
+    """未登录时：空库先创建首个管理员，之后显示登录和注册表单。"""
     st.title("📚 拾知")
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        has_user = conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+    if not has_user:
+        st.caption("这是你部署的自托管云版。请先创建管理员账号；数据只会保存在你配置的服务器数据目录。")
+        with st.form("first_admin_form"):
+            first_name = st.text_input("管理员用户名", key="first_admin_username")
+            first_password = st.text_input("管理员密码", type="password", key="first_admin_password")
+            first_confirm = st.text_input("确认密码", type="password", key="first_admin_confirm")
+            first_clicked = st.form_submit_button("创建管理员")
+        if first_clicked:
+            first_name = (first_name or "").strip()
+            error = validate_username(first_name) or validate_password(first_password)
+            if error:
+                st.warning(error)
+            elif first_password != first_confirm:
+                st.warning("两次输入的密码不一致。")
+            else:
+                try:
+                    create_user(first_name, first_password, is_admin=1)
+                except ValueError as exc:
+                    st.error(str(exc))
+                except sqlite3.Error as exc:
+                    st.error(f"创建管理员失败（原文：{exc}）")
+                else:
+                    st.success(f"管理员「{first_name}」已创建，请用该账号登录。")
+                    st.rerun()
+        return
     st.caption("请先登录或注册。")
     login_tab, register_tab = st.tabs(["登录", "注册"])
 
@@ -2611,6 +2797,10 @@ def show_sidebar(user):
         elif st.button("退出登录", key="logout_button"):
             st.session_state.pending_logout = True
             st.rerun()
+        st.divider()
+        st.markdown("**🌐 另一个版本**")
+        st.link_button("打开拾知 · 设备版", DEVICE_EDITION_URL, use_container_width=True)
+        st.caption("设备版是离线个人资料库，数据只保存在使用者自己的设备，不连接本服务器。")
     return page
 
 
@@ -2686,7 +2876,7 @@ def show_my_records(user):
     label_names = [label["name"] for label in labels]
 
     st.title("📚 我的资料")
-    st.caption(f"当前用户：{user['username']} · 数据目录：{BASE_DIR}")
+    st.caption(f"当前用户：{user['username']} · 已登录你部署的自托管云版")
     if labels:
         intro = "；".join(f"{label['name']}：{label['description'] or '暂无说明'}" for label in labels)
         st.caption("标签说明：" + intro)
@@ -2906,19 +3096,19 @@ def show_my_records(user):
                 if record["type"] == "text":
                     st.write(record["content"])
                     if record.get("source_image"):
-                        source_path = BASE_DIR / record["source_image"]
+                        source_path = DATA_DIR / record["source_image"]
                         if source_path.exists():
                             st.image(str(source_path), width=320, caption="OCR 原图")
                         else:
                             st.warning("OCR 原图文件不存在。")
                 elif record["type"] == "image":
-                    image_path = BASE_DIR / record["content"]
+                    image_path = DATA_DIR / record["content"]
                     if image_path.exists():
                         st.image(str(image_path), width=320)
                     else:
                         st.warning("图片文件不存在。")
                 elif record["type"] == "video":
-                    video_path = BASE_DIR / record["content"]
+                    video_path = DATA_DIR / record["content"]
                     if video_path.exists():
                         st.video(str(video_path))
                     else:
@@ -2978,7 +3168,7 @@ def render_share_card(user, share, key_prefix=""):
         )
         st.write("摘要：" + (share["summary"] or "暂无摘要"))
         if share["type"] == "video":
-            video_path = BASE_DIR / share_attachment_path(share)
+            video_path = DATA_DIR / share_attachment_path(share)
             if video_path.exists():
                 st.video(str(video_path))
             else:
@@ -3034,7 +3224,7 @@ def render_share_card(user, share, key_prefix=""):
             if share["type"] == "text":
                 st.write(share["content"])
             elif share["type"] == "image":
-                image_path = BASE_DIR / share_attachment_path(share)
+                image_path = DATA_DIR / share_attachment_path(share)
                 if image_path.exists():
                     st.image(str(image_path), width=320)
                 else:
@@ -3043,7 +3233,7 @@ def render_share_card(user, share, key_prefix=""):
                 st.caption("视频在上方播放。")
             elif share["type"] == "file":
                 attachment = share_attachment_path(share)
-                file_path = BASE_DIR / attachment if attachment else None
+                file_path = DATA_DIR / attachment if attachment else None
                 if file_path is None or not file_path.exists():
                     st.warning("文件不存在。")
                 else:
@@ -3241,7 +3431,7 @@ def show_home(user):
             )
             st.write(post["content"])
             if post["image_path"]:
-                image_path = BASE_DIR / post["image_path"]
+                image_path = DATA_DIR / post["image_path"]
                 if image_path.exists():
                     st.image(str(image_path), width=320)
                 else:
@@ -3307,7 +3497,7 @@ def show_home(user):
             )
             st.write("摘要：" + (share["summary"] or "暂无摘要"))
             if share["type"] == "video":
-                video_path = BASE_DIR / share["content"]
+                video_path = DATA_DIR / share["content"]
                 if video_path.exists():
                     st.video(str(video_path))
                 else:
@@ -3548,43 +3738,11 @@ def show_video_upload_form(user):
 
 
 def show_tools(user):
-    """画出「功能运行」页：悬浮窗、图片转文字、翻译和链接总结。"""
+    """画出「功能运行」页：图片转文字、翻译和链接总结。"""
     user_id = user["id"]
     st.title("🧰 功能运行")
     st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
-    lan_ips = get_lan_ipv4_addresses()
-    if lan_ips:
-        lan_urls = "、".join(f"http://{address}:8501" for address in lan_ips)
-        st.info(
-            f"手机访问本机网页版：{lan_urls}（电脑和手机要连同一个 WiFi；"
-            "有多个地址时请用手机同一网络的那个。首次 Windows 防火墙弹窗请点「允许访问」）"
-        )
-    else:
-        st.caption(
-            "暂时取不到本机局域网 IPv4；请在电脑命令行运行 ipconfig 查看 IPv4，"
-            "然后手机浏览器打开 http://<电脑IP>:8501。"
-        )
-
-    st.subheader("1. 🪟 悬浮窗")
-    st.caption("桌面上始终置顶的速记小窗，写完直接存进同一个 data.db；和主程序共用同一份数据。")
-    desktop_command = (
-        f'Set-Location -LiteralPath "{BASE_DIR}"; '
-        ".\\.venv\\Scripts\\python.exe desktop.py"
-    )
-    st.code(desktop_command, language="powershell")
-    exe_path = BASE_DIR / "拾知悬浮窗.exe"
-    if exe_path.exists():
-        st.caption(f"打包好的 exe 路径：{exe_path}")
-    else:
-        st.caption("项目根目录没有找到打包好的 exe，请使用上面的 desktop.py 命令。")
-    if st.button("复制启动命令", key="copy_desktop_command"):
-        if copy_text_to_clipboard(desktop_command):
-            st.success("启动命令已复制到剪贴板。")
-        else:
-            st.info("当前环境不能写剪贴板，请手动复制上面的命令。")
-    st.divider()
-
-    st.subheader("2. 🖼️ 图片转文字")
+    st.subheader("1. 🖼️ 图片转文字")
     st.caption("用 RapidOCR 把图片里的文字取出来，可修改后按现有规则整理并保存成一条资料。")
     ocr_version = st.session_state.get("tools_ocr_version", 0)
     tool_ocr_upload = st.file_uploader(
@@ -3637,7 +3795,7 @@ def show_tools(user):
                     st.rerun()
     st.divider()
 
-    st.subheader("3. 🌐 翻译")
+    st.subheader("2. 🌐 翻译")
     st.caption("把一段文字翻译成目标语言；使用当前 API 渠道，译文可修改并保存成资料。")
     translate_input = st.text_area("要翻译的文字", key="tools_translate_input")
     translate_target = st.text_input("目标语言", value="中文", key="tools_translate_target")
@@ -3679,7 +3837,7 @@ def show_tools(user):
                 st.rerun()
     st.divider()
 
-    st.subheader("4. 🔗 链接总结")
+    st.subheader("3. 🔗 链接总结")
     st.caption(
         "粘贴公开网页链接，用 requests 取标题和正文，再走当前 API 渠道生成摘要与要点；"
         "只抓公开 HTML 页面，不模拟登录、不下载视频、不绕过付费，抓取超时 15 秒。"
@@ -3771,13 +3929,14 @@ def show_settings(user):
             st.rerun()
         else:
             st.warning(message)
-    st.caption("没有头像时显示用户名首字色块；头像图片保存在本机 data/avatars。")
+    st.caption("没有头像时显示用户名首字色块；头像图片保存在你部署服务器的数据目录（data/avatars）。")
     st.divider()
     st.subheader("🎨 外观")
     current_theme_key = user.get("theme") if user.get("theme") in THEME_LABELS else DEFAULT_THEME
     current_font_key = user.get("font_size") if user.get("font_size") in FONT_SIZE_LABELS else DEFAULT_FONT_SIZE
     theme_options = [THEME_LABELS[key] for key in THEME_LABELS]
     font_options = [FONT_SIZE_LABELS[key] for key in FONT_SIZE_LABELS]
+    current_custom = parse_custom_theme(user.get("custom_theme"))
     with st.form("appearance_form"):
         theme_label = st.selectbox(
             "主题颜色", theme_options, index=list(THEME_LABELS).index(current_theme_key),
@@ -3787,19 +3946,43 @@ def show_settings(user):
             "字体大小", font_options, index=list(FONT_SIZE_LABELS).index(current_font_key),
             key="appearance_font_size",
         )
+        st.caption(
+            "选择「自定义」时可组合下面五色（其它预设会忽略这些 picker）："
+            "背景、面板/卡片、主色、正文、辅助文字。边框、侧栏、输入框、悬停等由主色和底色自动推导。"
+        )
+        custom_columns = st.columns(3)
+        custom_inputs = {}
+        for index, color_key in enumerate(CUSTOM_THEME_KEYS):
+            custom_inputs[color_key] = custom_columns[index % 3].color_picker(
+                CUSTOM_THEME_LABEL_LIST[color_key],
+                value=current_custom[color_key],
+                key=f"appearance_custom_{color_key}",
+            )
         appearance_saved = st.form_submit_button("保存外观")
     if appearance_saved:
-        if save_appearance(
-            user_id, THEME_LABEL_TO_KEY[theme_label], FONT_SIZE_LABEL_TO_KEY[font_label]
+        chosen_theme = THEME_LABEL_TO_KEY[theme_label]
+        errors = validate_custom_theme(custom_inputs) if chosen_theme == "custom" else []
+        if errors:
+            st.warning("自定义配色不能保存：" + "；".join(errors))
+        elif save_appearance(
+            user_id,
+            chosen_theme,
+            FONT_SIZE_LABEL_TO_KEY[font_label],
+            custom_inputs if chosen_theme == "custom" else None,
         ):
             st.session_state.flash = ("success", "外观已保存，刷新后仍按你的账号生效。")
             st.rerun()
-        st.warning("外观保存失败。")
-    st.caption("默认黑色主题 + 中号字；主题颜色和字体大小按账号存进 users 表，登录/刷新自动套用。")
+        else:
+            if not errors:
+                st.warning("外观保存失败。")
+    st.caption(
+        "默认黑色主题 + 中号字；8 套预设与自定义配色、主题按账号存进服务器数据库，登录/刷新自动套用。"
+        "自定义颜色保存前会检查关键文字对比度，至少 4.5:1 才能保存。"
+    )
     st.divider()
     st.subheader("模型与 API")
     st.caption(
-        "每个账号可以保存多个渠道；API Key 只存本机 data.db，输入框是密码框，"
+        "每个账号可以保存多个渠道；API Key 只保存在你部署服务器的数据库，输入框是密码框，"
         "不会显示明文、不写日志，也不导出到 Markdown。"
     )
     channels = list_channels(user_id)
@@ -3936,12 +4119,10 @@ def show_settings(user):
         key="export_my_feedback",
     )
     st.divider()
-    st.subheader("📱 下载安卓版")
-    apk_url = (APK_URL or "").strip()
-    if apk_url:
-        st.link_button("下载安卓版", apk_url)
-    else:
-        st.info(APK_PENDING_TEXT)
+    st.subheader("🌐 另一个版本：设备版")
+    st.write("设备版是离线个人资料库，数据只保存在使用者自己的设备浏览器，不连接这台服务器。")
+    st.link_button("打开拾知 · 设备版", DEVICE_EDITION_URL)
+    st.caption(f"设备版网址：{DEVICE_EDITION_URL}")
 
 
 def show_feedback(user):
@@ -3949,7 +4130,7 @@ def show_feedback(user):
     user_id = user["id"]
     is_admin = bool(user["is_admin"])
     st.title("💬 意见反馈")
-    st.caption("反馈只保存在本机 data.db，不联网、不发邮件。登录后才能提交。")
+    st.caption("反馈只保存在你部署服务器的数据库，不对外发送。登录后才能提交。")
     version = st.session_state.get("feedback_form_version", 0)
     with st.form(f"feedback_form_{version}", enter_to_submit=False):
         feedback_kind = st.selectbox(
@@ -4049,6 +4230,12 @@ def main():
         page_title="拾知",
         page_icon=str(APP_ICON) if APP_ICON.exists() else "📚",
     )
+    problem = data_dir_problem()
+    if problem:
+        st.title("⚙️ 需要配置数据目录")
+        st.error(problem)
+        st.caption("自托管云版不会把账号、资料或上传写到代码目录或运行电脑的当前位置，请按 README 设置 SHIZHI_DATA_DIR 或使用 Docker Compose。")
+        return
     init_db()
     if st.session_state.get("do_logout"):
         for key in list(st.session_state.keys()):

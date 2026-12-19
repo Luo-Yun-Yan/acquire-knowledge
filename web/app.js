@@ -12,8 +12,35 @@
     apiKey: "",
     model: "deepseek-flash"
   };
-  const THEME_NAMES = { black: "黑色", white: "白色", blue: "蓝色", green: "绿色" };
-  const THEME_BG = { black: "#0f1115", white: "#ffffff", blue: "#eaf3ff", green: "#edf8f0" };
+  const DEFAULT_CUSTOM_THEME = {
+    bg: "#0f1115",
+    panel: "#171c24",
+    primary: "#60a5fa",
+    text: "#f5f7fa",
+    muted: "#b8c4d4"
+  };
+  const CUSTOM_THEME_KEYS = ["bg", "panel", "primary", "text", "muted"];
+  const CUSTOM_THEME_LABELS = {
+    bg: "背景色", panel: "面板/卡片色", primary: "主色",
+    text: "正文颜色", muted: "辅助文字颜色"
+  };
+  const CUSTOM_THEME_INPUT_IDS = {
+    bg: "customBg", panel: "customPanel", primary: "customPrimary",
+    text: "customText", muted: "customMuted"
+  };
+  const CUSTOM_THEME_VARS = [
+    "--bg", "--surface", "--surface-2", "--sidebar", "--text", "--muted",
+    "--border", "--accent", "--accent-contrast", "--accent-soft", "--input",
+    "--ok", "--warn", "--error"
+  ];
+  const THEME_NAMES = {
+    black: "黑色", white: "白色", blue: "蓝色", green: "绿色",
+    red: "红色", orange: "橙色", yellow: "黄色", purple: "紫色", custom: "自定义"
+  };
+  const THEME_BG = {
+    black: "#0f1115", white: "#ffffff", blue: "#eaf3ff", green: "#edf8f0",
+    red: "#fff1f2", orange: "#fff7ed", yellow: "#fffbeb", purple: "#f5f3ff"
+  };
   const FONT_NAMES = { small: "小", medium: "中", large: "大" };
   const TYPE_NAMES = { text: "文本", image: "图片", file: "文件", video: "视频" };
   const LOCAL_RULES = [
@@ -55,14 +82,110 @@
     }
   }
 
+  function isHexColor(value) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(value || "").trim());
+  }
+
+  function normalizeCustomTheme(raw) {
+    const result = {};
+    CUSTOM_THEME_KEYS.forEach(function (key) {
+      result[key] = raw && isHexColor(raw[key])
+        ? String(raw[key]).trim().toLowerCase()
+        : DEFAULT_CUSTOM_THEME[key];
+    });
+    return result;
+  }
+
+  function hexToRgb(hex) {
+    const text = isHexColor(hex) ? hex.slice(1) : "000000";
+    return [0, 2, 4].map(function (index) { return parseInt(text.slice(index, index + 2), 16); });
+  }
+
+  function rgbToHex(rgb) {
+    return "#" + rgb.map(function (value) {
+      const part = Math.max(0, Math.min(255, Math.round(value)));
+      return part.toString(16).padStart(2, "0");
+    }).join("");
+  }
+
+  function mixColor(first, second, ratio) {
+    const left = hexToRgb(first);
+    const right = hexToRgb(second);
+    return rgbToHex(left.map(function (value, index) {
+      return value * (1 - ratio) + right[index] * ratio;
+    }));
+  }
+
+  function relativeLuminance(hex) {
+    const channels = hexToRgb(hex).map(function (value) {
+      const part = value / 255;
+      return part <= 0.03928 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  function contrastRatio(first, second) {
+    const values = [relativeLuminance(first), relativeLuminance(second)].sort(function (a, b) { return b - a; });
+    return (values[0] + 0.05) / (values[1] + 0.05);
+  }
+
+  function bestTextOn(color) {
+    return contrastRatio("#111827", color) >= contrastRatio("#ffffff", color) ? "#111827" : "#ffffff";
+  }
+
+  function buildCustomTheme(raw) {
+    const colors = normalizeCustomTheme(raw);
+    const dark = relativeLuminance(colors.bg) <= 0.4;
+    return {
+      "--bg": colors.bg,
+      "--surface": colors.panel,
+      "--surface-2": mixColor(colors.panel, colors.bg, 0.35),
+      "--sidebar": mixColor(colors.panel, colors.bg, 0.40),
+      "--text": colors.text,
+      "--muted": colors.muted,
+      "--border": mixColor(colors.panel, colors.text, 0.28),
+      "--accent": colors.primary,
+      "--accent-contrast": bestTextOn(colors.primary),
+      "--accent-soft": mixColor(colors.primary, colors.panel, 0.82),
+      "--input": mixColor(colors.panel, colors.bg, 0.15),
+      "--ok": dark ? "#86efac" : "#166534",
+      "--warn": dark ? "#fcd34d" : "#92400e",
+      "--error": dark ? "#fca5a5" : "#b91c1c",
+      "scheme": dark ? "dark" : "light"
+    };
+  }
+
+  function validateCustomTheme(raw) {
+    const errors = [];
+    CUSTOM_THEME_KEYS.forEach(function (key) {
+      if (!raw || !isHexColor(raw[key])) errors.push(CUSTOM_THEME_LABELS[key] + "需要 #RRGGBB 格式。");
+    });
+    if (errors.length) return errors;
+    const palette = buildCustomTheme(raw);
+    const checks = [
+      ["正文/背景", palette["--text"], palette["--bg"]],
+      ["正文/面板", palette["--text"], palette["--surface"]],
+      ["辅助文字/背景", palette["--muted"], palette["--bg"]],
+      ["辅助文字/面板", palette["--muted"], palette["--surface"]],
+      ["主色按钮文字/主色", palette["--accent-contrast"], palette["--accent"]],
+      ["徽标文字/浅色底", palette["--text"], palette["--accent-soft"]]
+    ];
+    checks.forEach(function (check) {
+      const ratio = contrastRatio(check[1], check[2]);
+      if (ratio < 4.5) errors.push(check[0] + "对比度不足（" + ratio.toFixed(2) + ":1，需要至少 4.5:1）。");
+    });
+    return errors;
+  }
+
   function loadSettings() {
     const raw = safeLoadJson(SETTINGS_KEY, {});
-    const settings = Object.assign({}, DEFAULT_SETTINGS);
+    const settings = Object.assign({}, DEFAULT_SETTINGS, { customTheme: normalizeCustomTheme(null) });
     if (raw && typeof raw === "object") {
       if (Object.prototype.hasOwnProperty.call(THEME_NAMES, raw.theme)) settings.theme = raw.theme;
       if (Object.prototype.hasOwnProperty.call(FONT_NAMES, raw.fontSize)) settings.fontSize = raw.fontSize;
       if (typeof raw.apiKey === "string") settings.apiKey = raw.apiKey;
       if (typeof raw.model === "string" && raw.model.trim()) settings.model = raw.model.trim();
+      settings.customTheme = normalizeCustomTheme(raw.customTheme);
     }
     return settings;
   }
@@ -74,10 +197,20 @@
   function applyTheme(settings) {
     const theme = THEME_NAMES[settings.theme] ? settings.theme : "black";
     const font = FONT_NAMES[settings.fontSize] ? settings.fontSize : "medium";
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.font = font;
+    const root = document.documentElement;
+    CUSTOM_THEME_VARS.forEach(function (name) { root.style.removeProperty(name); });
+    root.dataset.theme = theme;
+    root.dataset.font = font;
+    delete root.dataset.scheme;
+    let themeColor = THEME_BG[theme] || THEME_BG.black;
+    if (theme === "custom") {
+      const palette = buildCustomTheme(settings.customTheme);
+      CUSTOM_THEME_VARS.forEach(function (name) { root.style.setProperty(name, palette[name]); });
+      root.dataset.scheme = palette.scheme;
+      themeColor = palette["--bg"];
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = THEME_BG[theme] || THEME_BG.black;
+    if (meta) meta.content = themeColor;
   }
 
   function parseTags(value) {
@@ -600,10 +733,33 @@
     }
   }
 
+  function readCustomThemeInputs() {
+    const values = {};
+    CUSTOM_THEME_KEYS.forEach(function (key) { values[key] = $(CUSTOM_THEME_INPUT_IDS[key]).value; });
+    return normalizeCustomTheme(values);
+  }
+
+  function updateCustomThemeVisibility() {
+    $("customThemeFields").hidden = $("themeSelect").value !== "custom";
+  }
+
+  function previewThemeFromControls() {
+    updateCustomThemeVisibility();
+    applyTheme({
+      theme: $("themeSelect").value,
+      fontSize: $("fontSelect").value,
+      customTheme: readCustomThemeInputs()
+    });
+  }
+
   function populateSettingsForm() {
     const settings = loadSettings();
     $("themeSelect").value = THEME_NAMES[settings.theme] ? settings.theme : "black";
     $("fontSelect").value = FONT_NAMES[settings.fontSize] ? settings.fontSize : "medium";
+    CUSTOM_THEME_KEYS.forEach(function (key) {
+      $(CUSTOM_THEME_INPUT_IDS[key]).value = settings.customTheme[key];
+    });
+    updateCustomThemeVisibility();
     $("modelInput").value = settings.model || "deepseek-flash";
     $("apiKeyInput").value = "";
     $("apiKeyInput").placeholder = settings.apiKey ? "已保存（不回显）" : "sk-…";
@@ -615,13 +771,24 @@
     const current = loadSettings();
     const theme = THEME_NAMES[$("themeSelect").value] ? $("themeSelect").value : "black";
     const fontSize = FONT_NAMES[$("fontSelect").value] ? $("fontSelect").value : "medium";
+    const customTheme = readCustomThemeInputs();
+    if (theme === "custom") {
+      const errors = validateCustomTheme(customTheme);
+      if (errors.length) {
+        applyTheme(loadSettings());
+        updateCustomThemeVisibility();
+        toast("自定义配色不能保存：" + errors.join("；"), "error");
+        return;
+      }
+    }
     const model = $("modelInput").value.trim() || "deepseek-flash";
     const enteredKey = $("apiKeyInput").value.trim();
     const next = {
       theme: theme,
       fontSize: fontSize,
       apiKey: enteredKey ? enteredKey : current.apiKey,
-      model: model
+      model: model,
+      customTheme: customTheme
     };
     try {
       saveSettings(next);
@@ -666,6 +833,11 @@
     $("exportBackupBtn").addEventListener("click", exportBackupDownload);
     $("importBackupInput").addEventListener("change", handleImportFile);
     $("settingsForm").addEventListener("submit", handleSettingsSubmit);
+    $("themeSelect").addEventListener("change", previewThemeFromControls);
+    $("fontSelect").addEventListener("change", previewThemeFromControls);
+    CUSTOM_THEME_KEYS.forEach(function (key) {
+      $(CUSTOM_THEME_INPUT_IDS[key]).addEventListener("input", previewThemeFromControls);
+    });
   }
 
   async function init() {
@@ -673,6 +845,13 @@
     populateSettingsForm();
     updateFormForType();
     bindEvents();
+    const currentUrl = $("currentUrl");
+    if (currentUrl) currentUrl.textContent = window.location.href.split("#")[0];
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () { /* http/file 环境可能不支持，不影响离线逻辑 */ });
+      });
+    }
     try {
       db = await openDatabase();
       await refreshData();
