@@ -28,6 +28,18 @@
   <main class="container">
     <p class="intro">手机不靠电脑也能用：添加文字、图片、文件或视频，搜索、筛选、备份都只在你自己的设备浏览器完成，不上传任何服务器。</p>
 
+    <section class="panel" id="appDownloads" aria-label="安装 App">
+      <div class="panel-inner">
+        <h2>📱 安装 App（两个版本）</h2>
+        <p>Android APK：<strong>设备版</strong>离线使用、数据只在手机；<strong>云版</strong>可填写公共云端或自己的服务器地址。</p>
+        <div class="download-links">
+          <a class="download-link" href="./downloads/shizhi-device.apk" download>下载设备版 APK（离线）</a>
+          <a class="download-link" href="./downloads/shizhi-cloud.apk" download>下载云版 APK（可填服务器）</a>
+        </div>
+        <p class="hint">测试签名安装包，安装时需允许未知来源；也可用 Chrome / Edge 菜单「安装应用」把当前页面装成 PWA。</p>
+      </div>
+    </section>
+
     <details class="panel" id="addPanel">
       <summary>➕ 添加一条资料</summary>
       <div class="panel-inner">
@@ -135,9 +147,24 @@
       </div>
     </details>
 
+    <details class="panel" id="serverPanel">
+      <summary>🌐 云端服务器填写</summary>
+      <div class="panel-inner">
+        <label class="field"><span>云端服务器地址</span>
+          <input id="cloudServerInput" type="url" inputmode="url" spellcheck="false" placeholder="https://shizhi-cloud.streamlit.app">
+        </label>
+        <p class="hint">默认是公共体验云版；也可以填你自己或朋友部署的自托管云版地址。保存和测试连接后会更新本页的「打开云端版」入口。</p>
+        <div class="backup-actions">
+          <button type="button" id="saveCloudServerBtn" class="primary">保存并测试连接</button>
+          <a id="cloudOpenLink" class="download-link" href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开云端版 →</a>
+        </div>
+        <p class="hint" id="cloudServerStatus">尚未保存自定义服务器地址。</p>
+      </div>
+    </details>
+
     <div class="version-links">
       <p>当前网址：<span id="currentUrl"></span></p>
-      <p>需要账号、多设备使用或公开分享？<a href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开拾知 · 云端版 →</a>（公网体验实例，数据在云端容器，可能重置）。也可<a href="https://github.com/Luo-Yun-Yan/acquire-knowledge#readme" target="_blank" rel="noopener">自托管到你自己的服务器</a>。</p>
+      <p>需要账号、多设备使用或公开分享？<a id="cloudVersionLink" href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开拾知 · 云端版 →</a>（公网体验实例，数据在云端容器，可能重置）。也可<a href="https://github.com/Luo-Yun-Yan/acquire-knowledge#readme" target="_blank" rel="noopener">自托管到你自己的服务器</a>。</p>
       <p>安装成应用：Chrome / Edge 菜单 →「安装应用」或「添加到主屏幕」。设备版可离线使用，数据不会上传；两版数据不互通，可用导出 JSON 备份。</p>
     </div>
   </main>

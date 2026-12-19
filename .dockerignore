@@ -24,3 +24,5 @@ __pycache__
 .devcontainer
 web
 README.md
+android
+.github

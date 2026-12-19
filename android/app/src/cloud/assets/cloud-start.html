@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>拾知 · 云端服务器</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:#0f1115; color:#f5f7fa; font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif; }
+    main { width:min(92vw,460px); padding:26px; border:1px solid #2b3442; border-radius:18px; background:#171c24; }
+    h1 { margin:0 0 8px; font-size:1.6rem; }
+    p { color:#b8c4d4; }
+    label { display:block; margin:18px 0 6px; font-weight:700; }
+    input { width:100%; box-sizing:border-box; padding:12px; border-radius:10px; border:1px solid #3b4555; background:#0f1115; color:#f5f7fa; font-size:1rem; }
+    button { margin-top:14px; width:100%; min-height:48px; border:0; border-radius:10px; background:#60a5fa; color:#07121f; font-size:1.05rem; font-weight:800; }
+    small { display:block; margin-top:14px; color:#94a3b8; }
+    #status { min-height:1.6em; color:#86efac; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>拾知 · 云版</h1>
+  <p>填写云端服务器地址。用公共体验云版直接打开；也可以填自己部署的自托管云版地址。</p>
+  <form id="serverForm">
+    <label for="serverUrl">云端服务器地址</label>
+    <input id="serverUrl" type="url" inputmode="url" placeholder="https://shizhi-cloud.streamlit.app" autocomplete="off" spellcheck="false">
+    <button type="submit">打开这个云端服务器</button>
+  </form>
+  <p id="status" role="status"></p>
+  <small>Android 返回键可回到此页修改服务器。服务器地址只保存在本机；登录密码由云版页面接收，本 App 不保存。</small>
+</main>
+<script>
+(function () {
+  var KEY = "shizhi-cloud-server-url", DEFAULT = "https://shizhi-cloud.streamlit.app";
+  var input = document.getElementById("serverUrl"), status = document.getElementById("status");
+  function normalize(value) {
+    var text = String(value || "").trim().replace(/\/+$/, "");
+    try { var u = new URL(text); if (u.protocol !== "http:" && u.protocol !== "https:") return ""; return u.href.replace(/\/+$/, ""); }
+    catch (e) { return ""; }
+  }
+  var saved = "";
+  try { saved = normalize(localStorage.getItem(KEY)); } catch (e) {}
+  input.value = saved || DEFAULT;
+  document.getElementById("serverForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var url = normalize(input.value);
+    if (!url) { status.style.color = "#fca5a5"; status.textContent = "请填写 http:// 或 https:// 开头的地址。"; return; }
+    try { localStorage.setItem(KEY, url); } catch (e) {}
+    status.textContent = "正在打开：" + url;
+    window.location.href = url + "/";
+  });
+})();
+</script>
+</body>
+</html>

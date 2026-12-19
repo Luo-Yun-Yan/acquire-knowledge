@@ -70,6 +70,9 @@ if not DEVICE_EDITION_URL:
         DEVICE_EDITION_URL = ""
 if not DEVICE_EDITION_URL:
     DEVICE_EDITION_URL = "https://luo-yun-yan.github.io/acquire-knowledge/web/"
+APK_DEVICE_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-device.apk"
+APK_CLOUD_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-cloud.apk"
+FLOAT_WINDOW_ZIP_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-float-windows.zip"
 
 
 def data_dir_problem():
@@ -175,6 +178,182 @@ def deployment_checks(user_id):
     cloud_url = current_cloud_url()
     checks.append(("当前云版地址", bool(cloud_url), cloud_url or "本次请求没有 Host；请在浏览器地址栏查看当前网址"))
     return checks
+
+
+def normalize_server_url(text):
+    """规范化用户填写的云端服务器地址，只接受 http/https，非法返回空字符串。"""
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return value.rstrip("/")
+
+
+def test_cloud_server(url):
+    """尝试访问用户填写的云端服务器地址，返回（是否可达，说明）。"""
+    try:
+        response = requests.get(url, timeout=8, allow_redirects=True)
+        ok = 200 <= response.status_code < 500
+        return ok, f"服务器返回 HTTP {response.status_code}" + ("，地址可用。" if ok else "，请检查地址。")
+    except requests.RequestException as exc:
+        return False, f"连接失败（{exc.__class__.__name__}），请检查地址或网络。"
+
+
+def show_cloud_server_switch(prefix):
+    """画出云端服务器地址填写、保存测试和打开入口，供登录页与设置页复用。"""
+    default_url = current_cloud_url() or "https://shizhi-cloud.streamlit.app"
+    st.caption("填写别人/自己部署的云端版地址即可切换服务器；本页面不会迁移两边的数据。")
+    chosen_url = st.text_input(
+        "云端服务器地址",
+        value=default_url,
+        placeholder="https://你的服务器地址",
+        key=f"{prefix}_cloud_server_url",
+    )
+    normalized = normalize_server_url(chosen_url)
+    col_test, col_open = st.columns(2)
+    if col_test.button("测试连接", key=f"{prefix}_test_cloud_server"):
+        if not normalized:
+            st.warning("请填写 http:// 或 https:// 开头的云端服务器地址。")
+        else:
+            ok, message = test_cloud_server(normalized)
+            (st.success if ok else st.error)(message)
+    if normalized:
+        col_open.link_button("打开这个云端服务器", normalized, use_container_width=True)
+    else:
+        col_open.button("打开这个云端服务器", disabled=True, key=f"{prefix}_open_disabled")
+
+
+def show_app_downloads(prefix):
+    """画出两个 APK 的下载按钮（设备离线版 + 可配置服务器的云版）。"""
+    st.markdown("#### 📱 下载 App（两个版本）")
+    st.caption("Android 安装包：设备版离线可用；云版首次启动可填写公共云地址或自己的服务器地址。测试签名，安装时需允许未知来源。")
+    col_device, col_cloud = st.columns(2)
+    col_device.link_button("下载设备版 APK（离线）", APK_DEVICE_URL, use_container_width=True)
+    col_cloud.link_button("下载云版 APK（可填服务器）", APK_CLOUD_URL, use_container_width=True)
+
+
+def _backup_data_url(data, mime):
+    """把附件字节编码成 data URL，供 JSON 备份内嵌。"""
+    return "data:" + (mime or "application/octet-stream") + ";base64," + base64.b64encode(data).decode("ascii")
+
+
+def export_backup_json(user_id):
+    """导出当前用户全部资料（含附件 base64）为设备版兼容的 JSON 备份。"""
+    items = []
+    for record in list_records(user_id):
+        item = {
+            "type": record["type"],
+            "title": record["title"],
+            "summary": record["summary"],
+            "content": record["content"] if record["type"] == "text" else "",
+            "tags": split_list(record.get("tags") or ""),
+            "createdAt": record.get("created_at") or "",
+        }
+        if record["type"] != "text":
+            path_text = record.get("content") or ""
+            try:
+                path = (DATA_DIR / path_text).resolve()
+                path.relative_to(DATA_DIR.resolve())
+                data = path.read_bytes()
+                mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                item["fileName"] = Path(path_text).name
+                item["mimeType"] = mime
+                item["blobData"] = _backup_data_url(data, mime)
+            except (OSError, ValueError):
+                item["fileMissing"] = True
+        if record.get("source_image"):
+            try:
+                source = (DATA_DIR / record["source_image"]).resolve()
+                source.relative_to(DATA_DIR.resolve())
+                mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+                item["sourceImageData"] = _backup_data_url(source.read_bytes(), mime)
+            except (OSError, ValueError):
+                pass
+        if record.get("source_url"):
+            item["sourceUrl"] = record["source_url"]
+        items.append(item)
+    return {
+        "format": "shizhi-web-backup",
+        "version": 1,
+        "exportedAt": datetime.now().astimezone().isoformat(),
+        "items": items,
+    }
+
+
+def import_backup_json(user_id, raw_text):
+    """把设备版/云版 JSON 备份追加导入当前账号，返回（新增数、跳过数、错误示例）。"""
+    try:
+        parsed = json.loads(raw_text)
+    except (TypeError, ValueError):
+        return 0, 0, ["这不是有效的 JSON 文件。"]
+    if not isinstance(parsed, dict) or parsed.get("format") != "shizhi-web-backup" or not isinstance(parsed.get("items"), list):
+        return 0, 0, ["这不是拾知的 JSON 备份文件（需要 format=shizhi-web-backup）。"]
+    if len(parsed["items"]) > 5000:
+        return 0, 0, ["单次备份最多导入 5000 条，请拆分后再试。"]
+    added = 0
+    skipped = 0
+    notes = []
+    for raw in parsed["items"]:
+        try:
+            if not isinstance(raw, dict) or raw.get("type") not in TYPE_NAMES:
+                raise ValueError("类型无效")
+            record_type = raw["type"]
+            title = str(raw.get("title") or "").strip()[:100]
+            if not title:
+                raise ValueError("缺少标题")
+            content = str(raw.get("content") or "").strip()
+            summary = str(raw.get("summary") or "").strip()
+            relative_path = ""
+            if record_type == "text":
+                if not content:
+                    raise ValueError("文本资料正文为空")
+            else:
+                blob_data = raw.get("blobData")
+                if not isinstance(blob_data, str) or not blob_data.startswith("data:") or ";base64," not in blob_data:
+                    raise ValueError("附件缺少 base64 数据")
+                header, encoded = blob_data.split(",", 1)
+                mime = header[5:].split(";")[0] or raw.get("mimeType") or "application/octet-stream"
+                data = base64.b64decode(encoded, validate=True)
+                if len(data) > 100 * 1024 * 1024:
+                    raise ValueError("附件超过 100MB 上限")
+                safe_name = re.sub(r"[^A-Za-z0-9_.\-\u4e00-\u9fff]", "_", Path(str(raw.get("fileName") or "附件")).name) or "附件"
+                filename = uuid4().hex + "_" + safe_name
+                target_dir = VIDEOS_DIR if record_type == "video" else FILES_DIR
+                target_dir.mkdir(parents=True, exist_ok=True)
+                target = target_dir / filename
+                target.write_bytes(data)
+                relative_path = (Path("data") / ("videos" if record_type == "video" else "files") / filename).as_posix()
+                content = relative_path
+                if not summary:
+                    summary = str(raw.get("content") or "").strip()[:500]
+            tags = raw.get("tags") if isinstance(raw.get("tags"), list) else split_list(str(raw.get("tags") or ""))
+            tag_list = []
+            for tag in tags:
+                tag = str(tag).strip()
+                if tag and tag not in tag_list:
+                    tag_list.append(tag)
+            tag_list = tag_list[:20]
+            created_at = str(raw.get("createdAt") or "").strip()[:40] or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with closing(sqlite3.connect(DB_PATH)) as conn:
+                for tag in tag_list:
+                    conn.execute("INSERT OR IGNORE INTO tags (user_id, name, description, keywords) VALUES (?, ?, '', '')", (user_id, tag))
+                conn.execute(
+                    "INSERT INTO records (user_id, type, content, title, category, created_at, tags, summary, source_url) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        user_id, record_type, content, title, tag_list[0] if tag_list else "",
+                        created_at, ",".join(tag_list), summary, str(raw.get("sourceUrl") or "")[:500],
+                    ),
+                )
+                conn.commit()
+            added += 1
+        except Exception as exc:
+            skipped += 1
+            if len(notes) < 5:
+                notes.append(str(exc)[:120])
+    return added, skipped, notes
 
 
 DEFAULT_TAGS = [
@@ -2864,6 +3043,10 @@ def show_auth():
                     st.error(str(exc))
                 else:
                     st.success(f"注册成功，请使用「{new_username}」登录。")
+    st.divider()
+    with st.expander("🌐 云端服务器填写 / 切换"):
+        show_cloud_server_switch("auth")
+    show_app_downloads("auth")
 
 
 def show_sidebar(user):
@@ -3161,7 +3344,7 @@ def show_my_records(user):
     records = search_records(user_id, keyword, tag_filter)
     my_shares = {share["record_id"]: share for share in list_user_shares(user_id, include_hidden=True)}
 
-    col_title, col_export = st.columns([4, 1])
+    col_title, col_export, col_json = st.columns([4, 1, 1])
     col_title.subheader(f"资料列表（{len(records)} 条）")
     col_export.download_button(
         "导出 Markdown",
@@ -3171,6 +3354,35 @@ def show_my_records(user):
         key="export_markdown",
         disabled=not records,
     )
+    col_json.download_button(
+        "导出 JSON 备份",
+        data=json.dumps(export_backup_json(user_id), ensure_ascii=False, indent=2).encode("utf-8"),
+        file_name="拾知云版备份.json",
+        mime="application/json",
+        key="export_json_backup",
+        disabled=not records,
+    )
+    with st.expander("⬆️ 导入 JSON 备份（兼容设备版备份）"):
+        st.caption("追加导入设备版或云版导出的 .json 备份；含图片/文件/视频附件，不覆盖现有资料。")
+        backup_upload = st.file_uploader("选择 JSON 备份文件", type=["json"], key="backup_json_upload")
+        if st.button("导入 JSON 备份", key="import_json_button"):
+            if backup_upload is None:
+                st.warning("请先选择 JSON 备份文件。")
+            else:
+                try:
+                    backup_text = backup_upload.getvalue().decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    st.error("备份文件不是 UTF-8 文本，无法读取。")
+                else:
+                    added, skipped, notes = import_backup_json(user_id, backup_text)
+                    if added or skipped:
+                        detail = f"新增 {added} 条" + (f"，跳过 {skipped} 条" if skipped else "")
+                        if notes:
+                            detail += "（" + "；".join(notes[:2]) + "）"
+                        st.session_state.flash = ("success" if added else "warning", "JSON 备份导入完成：" + detail)
+                        st.rerun()
+                    else:
+                        st.error("导入失败：" + (notes[0] if notes else "没有可导入的资料。"))
 
     if not records:
         st.info("没有找到资料。" if keyword or tag_filter else "还没有资料，先添加一条吧。")
@@ -3831,12 +4043,41 @@ def show_video_upload_form(user):
                     st.rerun()
 
 
+def show_float_page(user):
+    """画出「悬浮速记」轻量页：登录后直接写入当前账号的资料库。"""
+    st.title("🪟 拾知 · 悬浮速记")
+    st.caption(f"已登录：{user['username']} · 保存到当前云端账号的资料库，不需要 API Key。")
+    with st.form("float_note_form", clear_on_submit=True):
+        note = st.text_area("速记内容", height=180, key="float_note_content", placeholder="想到什么，随手写在这里。")
+        note_title = st.text_input("标题（可留空，自动取第一句）", key="float_note_title")
+        submitted = st.form_submit_button("存进资料库", use_container_width=True)
+    if submitted:
+        content = note.strip()
+        if not content:
+            st.warning("速记内容不能为空。")
+        else:
+            result = organize(content, user["id"])
+            title = note_title.strip()[:100] or result["title"]
+            add_record(user["id"], "text", content, title, result["tags"], result["summary"])
+            st.success(f"已存入资料库：{title}")
+    st.divider()
+    st.link_button("打开完整云端版", current_cloud_url() or "/", use_container_width=True)
+
+
 def show_tools(user):
-    """画出「功能运行」页：图片转文字、翻译和链接总结。"""
+    """画出「功能运行」页：悬浮窗、图片转文字、翻译和链接总结。"""
     user_id = user["id"]
     st.title("🧰 功能运行")
     st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
-    st.subheader("1. 🖼️ 图片转文字")
+    st.subheader("1. 🪟 悬浮窗")
+    st.caption("桌面始终置顶的速记小窗。它打开云版的轻量速记页；登录后写下的内容会存进当前云端账号，不使用 API Key、不直接读服务器数据库。")
+    float_url = (current_cloud_url() or "") + "/?float=1"
+    col_float_open, col_float_download = st.columns(2)
+    col_float_open.link_button("打开网页悬浮速记", float_url, use_container_width=True)
+    col_float_download.link_button("下载 Windows 悬浮窗", FLOAT_WINDOW_ZIP_URL, use_container_width=True)
+    st.caption("Windows 下载包内含一键启动器：首次填云端地址（默认公共云版，也可填自己的自托管地址），用 Edge/Chrome 小窗并尽量设置始终置顶。")
+    st.divider()
+    st.subheader("2. 🖼️ 图片转文字")
     st.caption("用 RapidOCR 把图片里的文字取出来，可修改后按现有规则整理并保存成一条资料。")
     ocr_version = st.session_state.get("tools_ocr_version", 0)
     tool_ocr_upload = st.file_uploader(
@@ -3889,7 +4130,7 @@ def show_tools(user):
                     st.rerun()
     st.divider()
 
-    st.subheader("2. 🌐 翻译")
+    st.subheader("3. 🌐 翻译")
     st.caption("把一段文字翻译成目标语言；使用当前 API 渠道，译文可修改并保存成资料。")
     translate_input = st.text_area("要翻译的文字", key="tools_translate_input")
     translate_target = st.text_input("目标语言", value="中文", key="tools_translate_target")
@@ -3931,7 +4172,7 @@ def show_tools(user):
                 st.rerun()
     st.divider()
 
-    st.subheader("3. 🔗 链接总结")
+    st.subheader("4. 🔗 链接总结")
     st.caption(
         "粘贴公开网页链接，用 requests 取标题和正文，再走当前 API 渠道生成摘要与要点；"
         "只抓公开 HTML 页面，不模拟登录、不下载视频、不绕过付费，抓取超时 15 秒。"
@@ -4090,6 +4331,10 @@ def show_settings(user):
     if st.button("重新检查部署", key="rerun_deployment_checks"):
         st.rerun()
     st.caption("数据只来自 SHIZHI_DATA_DIR 数据目录（或托管平台的云端容器）；需要长期保存请用自托管 Docker 数据卷。")
+    st.divider()
+    with st.expander("🌐 云端服务器填写 / 切换", expanded=False):
+        show_cloud_server_switch("settings")
+    show_app_downloads("settings")
     st.divider()
     st.subheader("模型与 API")
     st.caption(
@@ -4360,6 +4605,12 @@ def main():
         show_auth()
         return
     apply_appearance(user)
+    float_flag = st.query_params.get("float", "")
+    if isinstance(float_flag, list):
+        float_flag = float_flag[0] if float_flag else ""
+    if str(float_flag).strip().lower() in ("1", "true", "yes"):
+        show_float_page(user)
+        return
     page = show_sidebar(user)
     show_flash()
     show_share_confirmation(user)

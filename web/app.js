@@ -6,6 +6,8 @@
   const DB_VERSION = 1;
   const STORE_NAME = "items";
   const SETTINGS_KEY = "shizhi-web-settings";
+  const CLOUD_SERVER_KEY = "shizhi-cloud-server-url";
+  const DEFAULT_CLOUD_SERVER = "https://shizhi-cloud.streamlit.app";
   const DEFAULT_SETTINGS = {
     theme: "black",
     fontSize: "medium",
@@ -61,6 +63,61 @@
 
   function errorMessage(error) {
     return error && error.message ? error.message : String(error);
+  }
+
+  function normalizeCloudServer(value) {
+    const text = String(value || "").trim().replace(/\/+$/, "");
+    if (!text) return "";
+    try {
+      const parsed = new URL(text);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return parsed.href.replace(/\/+$/, "");
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function updateCloudServerLinks(url) {
+    const target = normalizeCloudServer(url) || DEFAULT_CLOUD_SERVER;
+    const openLink = $("cloudOpenLink");
+    const footerLink = $("cloudVersionLink");
+    if (openLink) openLink.href = target;
+    if (footerLink) footerLink.href = target;
+  }
+
+  function initCloudServer() {
+    const saved = normalizeCloudServer(localStorage.getItem(CLOUD_SERVER_KEY)) || DEFAULT_CLOUD_SERVER;
+    const input = $("cloudServerInput");
+    if (input) input.value = saved;
+    updateCloudServerLinks(saved);
+    const status = $("cloudServerStatus");
+    if (status) status.textContent = saved === DEFAULT_CLOUD_SERVER ? "当前使用公共体验云版。" : "当前云端服务器：" + saved;
+  }
+
+  async function saveCloudServer() {
+    const input = $("cloudServerInput");
+    const status = $("cloudServerStatus");
+    const url = normalizeCloudServer(input ? input.value : "");
+    if (!url) {
+      toast("请填写 http:// 或 https:// 开头的云端服务器地址。", "error");
+      return;
+    }
+    try { localStorage.setItem(CLOUD_SERVER_KEY, url); } catch (error) {}
+    updateCloudServerLinks(url);
+    if (status) status.textContent = "已保存，正在测试连接：" + url;
+    toast("已保存云端服务器地址，正在测试连接…", "info");
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 8000);
+    try {
+      await fetch(url, { mode: "no-cors", cache: "no-store", signal: controller.signal });
+      if (status) status.textContent = "连接成功，已保存：" + url;
+      toast("云端服务器地址已保存，连接测试成功。", "success");
+    } catch (error) {
+      if (status) status.textContent = "地址已保存，但这次测试未连上：" + url + "。请检查网络或地址。";
+      toast("地址已保存，但当前没连上该服务器，请检查地址后重试。", "warn");
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function toast(message, kind) {
@@ -833,6 +890,7 @@
     $("exportBackupBtn").addEventListener("click", exportBackupDownload);
     $("importBackupInput").addEventListener("change", handleImportFile);
     $("settingsForm").addEventListener("submit", handleSettingsSubmit);
+    $("saveCloudServerBtn").addEventListener("click", saveCloudServer);
     $("themeSelect").addEventListener("change", previewThemeFromControls);
     $("fontSelect").addEventListener("change", previewThemeFromControls);
     CUSTOM_THEME_KEYS.forEach(function (key) {
@@ -842,6 +900,7 @@
 
   async function init() {
     applyTheme(loadSettings());
+    initCloudServer();
     populateSettingsForm();
     updateFormForType();
     bindEvents();

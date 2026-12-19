@@ -1,0 +1,53 @@
+name: Build Shizhi Android APKs
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - 'web/index.html'
+      - 'web/app.js'
+      - 'web/style.css'
+      - 'web/manifest.webmanifest'
+      - 'web/sw.js'
+      - 'web/icon-192.png'
+      - 'web/icon-512.png'
+      - '.github/workflows/android-apks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare device assets
+        run: |
+          mkdir -p android/app/src/device/assets/public
+          cp -r web/. android/app/src/device/assets/public/
+          rm -rf android/app/src/device/assets/public/downloads
+      - name: Build both APKs
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDeviceDebug :app:assembleCloudDebug
+      - name: Collect and verify APKs
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/device/debug/app-device-debug.apk dist/shizhi-device.apk
+          cp android/app/build/outputs/apk/cloud/debug/app-cloud-debug.apk dist/shizhi-cloud.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs dist/shizhi-device.apk
+          "$APKSIGNER" verify --verbose --print-certs dist/shizhi-cloud.apk
+          sha256sum dist/shizhi-device.apk dist/shizhi-cloud.apk | tee dist/SHA256SUMS.txt
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shizhi-apks
+          path: dist/

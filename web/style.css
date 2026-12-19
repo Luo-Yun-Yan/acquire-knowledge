@@ -299,6 +299,12 @@ button.small { min-height: 36px; padding: 5px 10px; font-size: 0.85rem; }
 .import-label input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .divider { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .settings-note { color: var(--muted); font-size: 0.85rem; }
+.download-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.download-link {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--accent); color: var(--accent-contrast); font-weight: 700; text-decoration: none;
+}
 
 .toast {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
