@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import html
+import importlib.util
 import ipaddress
 import json
 import mimetypes
@@ -23,7 +24,15 @@ import requests
 import streamlit as st
 
 APP_DIR = Path(__file__).resolve().parent
-_DATA_DIR_TEXT = (os.environ.get("SHIZHI_DATA_DIR") or "").strip()
+_DATA_DIR_ENV = (os.environ.get("SHIZHI_DATA_DIR") or "").strip()
+_DATA_DIR_SECRET = ""
+if not _DATA_DIR_ENV:
+    try:
+        _DATA_DIR_SECRET = str(st.secrets.get("SHIZHI_DATA_DIR", "") or "").strip()
+    except Exception:
+        _DATA_DIR_SECRET = ""
+_DATA_DIR_TEXT = _DATA_DIR_ENV or _DATA_DIR_SECRET
+DATA_DIR_SOURCE = "环境变量" if _DATA_DIR_ENV else ("Streamlit Secrets" if _DATA_DIR_SECRET else "")
 DATA_DIR = Path(_DATA_DIR_TEXT).expanduser().resolve() if _DATA_DIR_TEXT else None
 DB_PATH = DATA_DIR / "data.db" if DATA_DIR is not None else None
 FILES_DIR = DATA_DIR / "data" / "files" if DATA_DIR is not None else None
@@ -53,17 +62,21 @@ FEEDBACK_KINDS = ["功能建议", "问题反馈", "其他"]
 FEEDBACK_STATUSES = ["未处理", "已处理"]
 FEEDBACK_TITLE_MAX = 50
 FEEDBACK_CONTENT_MAX = 1000
-DEVICE_EDITION_URL = (
-    os.environ.get("SHIZHI_DEVICE_URL")
-    or "https://luo-yun-yan.github.io/acquire-knowledge/web/"
-).strip()
+DEVICE_EDITION_URL = (os.environ.get("SHIZHI_DEVICE_URL") or "").strip()
+if not DEVICE_EDITION_URL:
+    try:
+        DEVICE_EDITION_URL = str(st.secrets.get("SHIZHI_DEVICE_URL", "") or "").strip()
+    except Exception:
+        DEVICE_EDITION_URL = ""
+if not DEVICE_EDITION_URL:
+    DEVICE_EDITION_URL = "https://luo-yun-yan.github.io/acquire-knowledge/web/"
 
 
 def data_dir_problem():
     """检查 SHIZHI_DATA_DIR 是否已配置、独立且可写，返回问题文本，正常为空。"""
     if DATA_DIR is None:
         return (
-            "未配置 SHIZHI_DATA_DIR。请把环境变量 SHIZHI_DATA_DIR 设为服务器上独立的数据卷目录"
+            "未配置 SHIZHI_DATA_DIR。请把环境变量或 Streamlit Cloud Secrets 的 SHIZHI_DATA_DIR 设为服务器上独立的数据卷目录"
             "（Docker 部署示例为 /var/lib/shizhi），再启动拾知云版。"
         )
     try:
@@ -82,6 +95,87 @@ def data_dir_problem():
     except OSError as exc:
         return f"SHIZHI_DATA_DIR 数据目录不可用：{DATA_DIR}（{exc}）"
     return ""
+
+def current_cloud_url():
+    """根据本次请求 Host 返回当前云版根地址；拿不到时返回空字符串。"""
+    try:
+        host = st.context.headers.get("Host") or st.context.headers.get("host")
+        if not host:
+            return ""
+        host = str(host).strip().rstrip("/")
+        scheme = "http" if host.startswith(("localhost", "127.0.0.1", "[::1]")) else "https"
+        return f"{scheme}://{host}"
+    except Exception:
+        return ""
+
+
+def deployment_checks(user_id):
+    """返回部署与全接口配置自检项列表，每项为（名称、是否通过、说明）。"""
+    checks = []
+    problem = data_dir_problem()
+    if problem:
+        checks.append(("数据目录 SHIZHI_DATA_DIR", False, problem))
+    else:
+        checks.append((
+            "数据目录 SHIZHI_DATA_DIR",
+            True,
+            f"已配置（来源：{DATA_DIR_SOURCE or '未识别'}）· {DATA_DIR} · 独立于代码目录且可写",
+        ))
+    db_ok = False
+    db_detail = "数据目录不可用，无法检查数据库。"
+    if not problem:
+        try:
+            with closing(sqlite3.connect(DB_PATH)) as conn:
+                table_count = conn.execute(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchone()[0]
+                user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            db_ok = True
+            db_detail = f"可读，共 {table_count} 张表、{user_count} 个账号；数据库位于数据目录"
+        except sqlite3.Error as exc:
+            db_detail = f"数据库检查失败（原文：{exc}）"
+    checks.append(("服务器数据库", db_ok, db_detail))
+
+    try:
+        channels = list_channels(user_id)
+        current_channel = next((item for item in channels if item["is_current"]), None)
+        if current_channel and current_channel.get("has_key"):
+            checks.append((
+                "AI 接口渠道",
+                True,
+                f"已有 {len(channels)} 个渠道；当前 {current_channel['name']} · "
+                f"{current_channel['model']} · API Key 已填写（不回显）",
+            ))
+        elif current_channel:
+            checks.append((
+                "AI 接口渠道",
+                False,
+                f"已有 {len(channels)} 个渠道，但当前「{current_channel['name']}」的 API Key 未填写；可到下方「模型与 API」填写",
+            ))
+        else:
+            checks.append(("AI 接口渠道", False, "还没有设为当前的 API 渠道；可到下方新增。"))
+    except (sqlite3.Error, KeyError, TypeError) as exc:
+        checks.append(("AI 接口渠道", False, f"渠道检查失败（原文：{exc}）"))
+
+    ocr_installed = importlib.util.find_spec("rapidocr_onnxruntime") is not None
+    ocr_enabled = bool(load_modules().get("ocr", False))
+    checks.append((
+        "OCR 接口",
+        ocr_installed or not ocr_enabled,
+        "依赖已安装" + ("，模块开关已开启" if ocr_enabled else "，模块开关未开启（可在我的资料里打开）")
+        if ocr_installed else OCR_MISSING + "（OCR 关闭时不影响其它功能）",
+    ))
+    checks.append((
+        "API 请求依赖",
+        importlib.util.find_spec("requests") is not None,
+        "requests 可用" if importlib.util.find_spec("requests") is not None else "缺少 requests，请安装 requirements.txt",
+    ))
+    device_ok = DEVICE_EDITION_URL.startswith(("http://", "https://"))
+    checks.append(("设备版入口", device_ok, DEVICE_EDITION_URL or "未配置 SHIZHI_DEVICE_URL"))
+    cloud_url = current_cloud_url()
+    checks.append(("当前云版地址", bool(cloud_url), cloud_url or "本次请求没有 Host；请在浏览器地址栏查看当前网址"))
+    return checks
+
 
 DEFAULT_TAGS = [
     ("课程", "放课表、上课安排、课程通知", "课表,上课,课程,通知"),
@@ -3907,6 +4001,7 @@ def show_settings(user):
     """画出设置页：管理多个 API 渠道，选择一个当前使用并测试连接。"""
     user_id = user["id"]
     st.title("⚙️ 设置")
+    st.caption("全接口配置中心：头像、外观、部署与配置自检、模型与 API 渠道、意见反馈导出、设备版入口。")
     st.subheader("个人头像")
     st.markdown(
         f"{avatar_html(user_id, 72)} <span style='font-size:20px;font-weight:bold;'>"
@@ -3979,6 +4074,22 @@ def show_settings(user):
         "默认黑色主题 + 中号字；8 套预设与自定义配色、主题按账号存进服务器数据库，登录/刷新自动套用。"
         "自定义颜色保存前会检查关键文字对比度，至少 4.5:1 才能保存。"
     )
+    st.divider()
+    st.subheader("🧭 部署与配置自检")
+    st.caption(
+        "当前数据目录、数据库、AI 渠道、OCR/请求依赖和入口地址都在这里检查。"
+        "自托管时按 README 填好 SHIZHI_DATA_DIR 等配置后，可点下方重新检查确认通过。"
+    )
+    checks = deployment_checks(user_id)
+    for check_name, check_ok, check_detail in checks:
+        st.markdown(f"{'✅' if check_ok else '⚠️'} **{check_name}**：{check_detail}")
+    st.caption(
+        f"当前云版地址：{current_cloud_url() or '由浏览器地址栏显示'} · "
+        f"设备版网址：{DEVICE_EDITION_URL}"
+    )
+    if st.button("重新检查部署", key="rerun_deployment_checks"):
+        st.rerun()
+    st.caption("数据只来自 SHIZHI_DATA_DIR 数据目录（或托管平台的云端容器）；需要长期保存请用自托管 Docker 数据卷。")
     st.divider()
     st.subheader("模型与 API")
     st.caption(
