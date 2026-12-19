@@ -1,20 +1,32 @@
 # 拾知
 
-拾知有两份正式版本，数据归使用者自己：
+拾知现在有云端版与设备版两份正式入口；云端版另有可长期保存的自托管部署方案：
 
 | 版本 | 适合谁 | 数据保存在哪里 | 入口 |
 |---|---|---|---|
+| **云端版（公开体验实例）** | 想马上体验完整功能：账号、多用户、分享互动、AI 渠道、外观等 | 云端平台容器 `/tmp/shizhi-data`（不在开发者电脑；平台重启/重部署可能重置） | **<https://shizhi-cloud.streamlit.app>** |
 | **设备版（本地离线）** | 只想在自己的手机/电脑上记资料、不需要账号和分享 | 使用者自己的浏览器 IndexedDB / localStorage | <https://luo-yun-yan.github.io/acquire-knowledge/web/> |
-| **自托管云版** | 想多设备访问、和多人分享互动，并且有自己的云服务器 | 使用者自己服务器上的 Docker 数据卷 `SHIZHI_DATA_DIR` | 由使用者自己部署，下面有步骤 |
+| **自托管云版（长期保存）** | 想多设备访问、分享互动，并且数据长期存在自己的云服务器 | 使用者自己服务器上的 Docker 数据卷 `SHIZHI_DATA_DIR` | 由使用者自己部署，下面有步骤 |
 
-两版**不自动同步**，数据不互通；它们互相有入口：设备版页脚有「了解自托管云版」，云版侧栏和设置的「打开拾知 · 设备版」会打开设备版网址。云版可设置环境变量 `SHIZHI_DEVICE_URL` 改自己的设备版地址。
+两版**不自动同步**，数据不互通；它们互相有入口：设备版页脚直接打开云端版 `https://shizhi-cloud.streamlit.app`，云版侧栏和设置的「打开拾知 · 设备版」会打开设备版网址。云版可设置 `SHIZHI_DEVICE_URL` 改自己的设备版地址。
 
 ## 数据归属承诺
 
 - 本仓库只放代码、文档和静态资源，**没有数据库、上传文件、API Key 或用户资料**。
 - **设备版**：不连接任何后端；业务数据只在当前设备浏览器。若在电脑浏览器打开，也是使用者自己的浏览器数据，与项目作者无关。可导出 JSON 自己备份/迁移。
-- **自托管云版**：数据只写入使用者设置的 `SHIZHI_DATA_DIR` 数据卷；不依赖开发者电脑、不依赖任何固定的第三方云账号。作者不托管公共实例。
-- 设备版没有分享区。**分享区只属于自托管云版**：分享记录在所有者的服务器 `SHIZHI_DATA_DIR/data.db`，上传附件在 `SHIZHI_DATA_DIR/data/share_uploads/`（历史头像、视频、资料副本分别在数据卷的 `data/avatars`、`data/videos`、`data/files`）。服务器/数据卷由部署者自己持有和备份。
+- **公开云端版**：运行在 Streamlit Community Cloud 的云端容器，`SHIZHI_DATA_DIR=/tmp/shizhi-data`，数据不在开发者电脑。**该临时卷不是长期数据库**：平台重启、重部署或长期不用可能重置；重要资料请及时导出或改用自托管，不要把它当唯一备份。
+- **自托管云版**：数据只写入使用者自己的 `SHIZHI_DATA_DIR` 数据卷，不依赖开发者电脑。
+- 设备版没有分享区。**分享区只属于云端版**：公开云版的分享记录在平台容器 `/tmp/shizhi-data/data.db`，附件在 `/tmp/shizhi-data/data/share_uploads/`；自托管版在对应 `SHIZHI_DATA_DIR` 的同样相对位置（头像、视频、资料副本在 `data/avatars`、`data/videos`、`data/files`）。
+
+## 云端版（公开体验实例，完整原界面）
+
+**https://shizhi-cloud.streamlit.app**
+
+- 这是 Streamlit Community Cloud 上的公开实例，数据在平台云端容器，不在你的电脑，也不依赖开发者本机。首次进入空数据库时先创建管理员（没有默认管理员密码）；之后可注册普通用户。
+- 完整原界面：登录/注册、我的资料（文本/图片/文件/视频）、标签、自动整理/AI 整理、分享区四类型上传与互动、个人主页、思维导图、图片转文字 OCR、翻译、链接总结、意见反馈、管理、使用说明。
+- 「设置」现在是**全接口配置中心**：头像、外观（8 预设 + 自定义 5 色）、模型与 API（多渠道；输入 Base URL / 模型 / API Key，测试连接、设为当前、增删改）、**部署与配置自检**（数据目录来源、数据库、AI 渠道 Key 状态、OCR/requests 依赖、设备版链接、当前云版地址）、设备版入口与意见反馈导出。
+- **公网体验实例数据可能重置**：数据目录是平台容器的 `/tmp/shizhi-data`。要长期保存，请用下面的自托管云版，或定期用资料导出的 Markdown/备份保存；重要资料不要只存在这一个实例。
+- 需要长期/大量使用或自己的数据边界：使用自托管云版，把自己的 `SHIZHI_DATA_DIR` 指到自己的服务器持久卷。
 
 ## 设备版（本地离线 PWA）
 
@@ -24,7 +36,7 @@
 - 图片、文件、视频以 Blob 存 **当前浏览器 IndexedDB**；显示/下载用临时 `URL.createObjectURL`。
 - **导出 JSON / 导入 JSON 备份**：导出包含四类型及附件 base64，换设备时导入即可恢复；清缓存、清站点数据、换浏览器都会丢，要自己备份。
 - 可选 AI：设置里填 DeepSeek API Key 和模型名（默认 `deepseek-flash`），点「AI 整理」时直接从浏览器请求 `https://api.deepseek.com/chat/completions`，要求只返回 JSON `{title, summary, tags}`；没有 Key、失败或格式不对退回本地关键词规则。Key 存 `localStorage`，输入是密码框，保存后清空、不回显、不写入导出 JSON。不配置 Key 就完全离线。
-- 可安装成 PWA：Chrome/Edge 浏览器菜单 →「安装应用」或「添加到主屏幕」；`manifest.webmanifest` + `sw.js` 缓存公开壳资源，网络优先、断网用缓存。页面页脚显示当前网址和自托管云版部署说明链接。**不提供假的 APK 下载**；如果以后要做安卓安装包，只是用 Capacitor 包同一个设备版页面，不另建数据源。
+- 可安装成 PWA：Chrome/Edge 浏览器菜单 →「安装应用」或「添加到主屏幕」；`manifest.webmanifest` + `sw.js` 缓存公开壳资源，网络优先、断网用缓存。页面页脚显示当前网址、直接打开云端版的链接和自托管部署链接。**不提供假的 APK 下载**；如果以后要做安卓安装包，只是用 Capacitor 包同一个设备版页面，不另建数据源。
 - 没有账号、多人分享、评论点赞等云端功能；其中每份数据只属于当前设备。
 
 ### 设备版主题
@@ -35,10 +47,10 @@
 
 ### 设备版链接
 
-- 设备版页脚 → 「了解自托管云版」→ 本仓库 README 的自托管部署步骤。
+- 设备版页脚 → 「打开拾知 · 云端版」→ https://shizhi-cloud.streamlit.app （完整功能）；旁边也有本仓库 README 的自托管部署链接。
 - 设备版自身不调用拾知服务器；AI 整理只有使用者主动点击且填了 Key 才访问 DeepSeek；其余不上传。
 
-## 自托管云版（部署到自己的云服务器）
+## 自托管云版（长期保存，部署到自己的云服务器）
 
 适合有自己的云服务器/云主机的使用者；所有数据只在它自己的服务器数据卷里，不需要交给作者。
 
@@ -46,6 +58,24 @@
 
 - 一台自己管理的 Linux 云服务器（可安装 Docker 与 Docker Compose v2；公网使用建议绑定域名并配置 HTTPS）。
 - 或者手动 Python 3.12 环境（见下）。本项目 `requirements.txt`：`streamlit==1.68.0`、`requests==2.34.2`、`rapidocr_onnxruntime==1.2.3`。
+
+### 自托管需要填的配置
+
+| 配置项 | 必填 | 填什么 | 填在哪里 |
+|---|---|---|---|
+| `SHIZHI_DATA_DIR` | **是** | 服务器上的独立数据目录，不能是代码目录/其子目录。Docker Compose 默认填 `/var/lib/shizhi`（映射到 named volume `shizhi-data`）；手动部署示例 `/srv/shizhi-data` | `compose.yaml` 的 environment；或手动运行前的环境变量；或 Streamlit Cloud 的 Secrets |
+| `SHIZHI_DEVICE_URL` | 否 | 设备版地址，默认 `https://luo-yun-yan.github.io/acquire-knowledge/web/` | Compose `.env` 或环境变量/Secrets |
+| 管理员账号 | 首次启动在页面填 | 用户名 + 至少 8 位且含字母数字的密码；没有默认管理员 | 首次打开「创建管理员」表单 |
+| AI 渠道 | 用 AI 时才填 | 渠道名称、接口类型（DeepSeek/OpenAI 兼容）、Base URL、模型名、API Key | 登录后「设置 → 模型与 API → 新增渠道」；可点「测试连接」 |
+
+公开云版运行在平台时，也可用 Streamlit Cloud → 应用 Settings → Secrets 填（TOML，平台注入为环境变量）：
+
+```toml
+SHIZHI_DATA_DIR = "/tmp/shizhi-data"
+SHIZHI_DEVICE_URL = "https://luo-yun-yan.github.io/acquire-knowledge/web/"
+```
+
+**验证配置是否填对**：登录后在「设置 → 🧭 部署与配置自检」会显示数据目录来源/是否独立可写、数据库、AI 渠道 Key 状态、OCR/requests 依赖、设备版链接和当前云版地址；按「重新检查部署」可刷新。失败项会直接显示原因/原文；若数据目录缺失或在仓库内，启动页会拒绝初始化并给出修改提示。自托管 Docker 部署的自检应看到 `数据目录 SHIZHI_DATA_DIR：已配置…独立于代码目录且可写`。
 
 ### Docker Compose 一键启动（推荐）
 
@@ -91,18 +121,18 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 ### 云版与设备版的连接
 
 - 云版登录后侧栏、设置页都有「打开拾知 · 设备版」链接，显示设备版网址；地址由 `SHIZHI_DEVICE_URL` 配置。
-- 设备版页脚有自托管云版部署链接；两版共享同一套名称/颜色功能，但**不做数据自动同步**。
-- 手机使用：设备版用手机浏览器打开 `/web/` 可安装到主屏幕；云版用手机打开自己服务器的 HTTPS 地址（配置反代后）可添加到主屏幕/用 PWA 安装能力。
+- 设备版页脚直接打开公开云端版，并有自托管部署链接；云版侧栏/设置打开设备版。两版共享同一套名称/颜色功能，但**不做数据自动同步**。
+- 手机使用：设备版用手机浏览器打开 `/web/` 可安装到主屏幕；云端版直接手机浏览器打开 https://shizhi-cloud.streamlit.app；自托管版打开自己服务器的 HTTPS 地址。
 
 ## 不再提供的旧入口
 
-- 不再有本机 Streamlit 版、Windows 局域网「手机访问.bat」、桌面置顶悬浮窗 exe、开发者托管的 Streamlit Cloud 实例。这些旧入口依赖作者电脑或作者云账号，与现在“数据只在用户自己设备/自己的服务器”的规则不符。
+- 不再有本机 Streamlit 版、Windows 局域网「手机访问.bat」、桌面置顶悬浮窗 exe；这些旧入口依赖作者电脑，已移除。公开云版统一使用 `https://shizhi-cloud.streamlit.app`（云端容器），长期版由用户自托管。
 - 仓库不包含也不接受 `data.db`、`data/`、`.backup/`、`.tmp/`、`.venv/`、日志、exe、API Key/secret；`.gitignore` 已排除这些。运行数据只来自 `SHIZHI_DATA_DIR`，请勿传回仓库或开发者。
 - 设备版与自托管云版都是开放源码，自托管安全（HTTPS、强密码、服务器补丁、备份、访问控制）由使用者自己负责。
 
 ## 文件入口
 
-- `app.py`：自托管云版（Streamlit）。
+- `app.py`：云端版（Streamlit）；同一套代码用于公开体验实例和自托管。
 - `Dockerfile`、`compose.yaml`、`.dockerignore`：自托管云版部署。
 - `requirements.txt`：Python 依赖。
 - `web/`：设备版本地离线 PWA：`index.html`、`style.css`、`app.js`、`manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png`。
