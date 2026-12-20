@@ -3130,7 +3130,18 @@ def write_remember_cookie(token):
     else:
         value = json.dumps(REMEMBER_COOKIE_NAME + "=; Max-Age=0; Path=/; SameSite=Lax")
         clear = "true"
-    script = "<script>document.cookie = " + value + " + (location.protocol === 'https:' ? '; Secure' : '');</script>"
+    if token:
+        storage = "try{localStorage.setItem('shizhi_remember'," + json.dumps(token) + ");}catch(e){}"
+    else:
+        storage = "try{localStorage.removeItem('shizhi_remember');}catch(e){}"
+    script = "<script>" + storage + "document.cookie = " + value + " + (location.protocol === 'https:' ? '; Secure' : '');</script>"
+    st.iframe(script, height=1)
+
+
+def restore_remember_from_local_storage_script():
+    """未登录且没有 remember 参数时，用同源脚本把 localStorage token 带进 URL 重进。"""
+    script = ("<script>try{var t=localStorage.getItem('shizhi_remember');"
+              "if(t){var u=new URL(window.top.location.href);u.searchParams.set('remember',t);window.top.location.href=u.href;}}catch(e){}</script>")
     st.iframe(script, height=1)
 
 
@@ -5069,21 +5080,33 @@ def main():
         write_remember_cookie("")
     elif pending_remember_set:
         write_remember_cookie(pending_remember_set)
+    remember_param = st.query_params.get("remember", "")
+    if isinstance(remember_param, list):
+        remember_param = remember_param[0] if remember_param else ""
+    remember_param = str(remember_param or "").strip()
     user = get_user(st.session_state.get("user_id"))
     if user is None:
-        remembered_raw = read_remember_cookie()
+        remembered_raw = remember_param or read_remember_cookie()
         remembered_user = resolve_remember_token(remembered_raw)
         if remembered_user is not None:
             user = remembered_user
             st.session_state.user_id = user["id"]
             st.session_state.username = user["username"]
             st.session_state.flash = f"欢迎回来，{user['username']}！已自动登录。"
+            if remember_param:
+                st.query_params.pop("remember", None)
         else:
             if remembered_raw:
                 st.session_state["remember_auth_failed"] = True
+                if remember_param:
+                    write_remember_cookie("")
+            if remember_param:
+                st.query_params.pop("remember", None)
             st.session_state.pop("user_id", None)
             st.session_state.pop("username", None)
             apply_appearance()
+            if not remember_param:
+                restore_remember_from_local_storage_script()
             show_auth()
             return
     apply_appearance(user)
