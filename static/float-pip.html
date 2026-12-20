@@ -19,7 +19,7 @@
 <body>
 <main>
   <h1>拾知 · 画中画悬浮窗</h1>
-  <p>下一步会打开一个桌面置顶的小速记窗，使用云版账号的短时令牌，不需要重新登录。</p>
+  <p>在电脑 Edge/Chrome 上，下一步会打开一个桌面置顶的小速记窗，使用云版账号的短时令牌，不需要重新登录。</p>
   <button id="openPip" type="button">🪟 开启画中画悬浮窗</button>
   <p id="status" class="status" role="status"></p>
   <p>请保持本页面打开；关闭本页会同时关闭小窗。请不要在悬浮摘录时展示私密内容。</p>
@@ -42,11 +42,13 @@
     return;
   }
   var frameUrl = target.origin + "/?float=1&token=" + encodeURIComponent(token);
+  if (!("documentPictureInPicture" in window)) {
+    button.disabled = true;
+    button.textContent = "当前浏览器不支持桌面画中画";
+    status.textContent = "手机浏览器不能打开这种置顶小窗。请回云版使用「手机速记（页面内）」；如需悬浮在其他 App 上方，请用安卓【拾知 · 云版 APK】页面右下角的「🪟 原生悬浮窗」。";
+    return;
+  }
   button.addEventListener("click", function () {
-    if (!("documentPictureInPicture" in window)) {
-      status.textContent = "当前浏览器不支持 Document Picture-in-Picture。请用桌面版 Edge/Chrome，或回云版使用页内速记。";
-      return;
-    }
     button.disabled = true;
     window.documentPictureInPicture.requestWindow({ width: 380, height: 580 }).then(function (win) {
       win.document.body.style.cssText = "margin:0;background:#0f1115;height:100vh;overflow:hidden";

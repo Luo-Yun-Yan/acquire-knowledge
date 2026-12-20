@@ -43,7 +43,7 @@
 - 两个应用 ID 不同，可同时安装；**固定测试签名 v5.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
 - 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
 - 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
-- 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：云版悬浮窗改为 Document Picture-in-Picture 置顶小窗，含快速存放和全屏识别草稿，短时令牌免重新登录。
+- 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：云版悬浮窗改为 Document Picture-in-Picture 置顶小窗（仅电脑 Edge/Chrome），含快速存放和全屏识别草稿，短时令牌免重新登录；手机浏览器不支持，手机请用「手机速记（页面内）」或安卓云版 APK 原生悬浮窗。
 
 云版「功能运行」有「1. 🪟 悬浮窗」置顶 PiP 小窗（快速存放文本/图片/文件/视频 + 全屏识别草稿）；Android APK 内是 Java 原生 `SYSTEM_ALERT_WINDOW` 悬浮窗（Android 14 `specialUse` 前台服务），不需 Python，并带应用内「悬浮笔记」列表。电脑端不再提供被系统阻止的 Windows 下载脚本。「我的资料」支持待分类区块和 JSON 备份导出/导入。
 
@@ -178,5 +178,6 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 - 全屏识别期间实时显示「时间 + 新增行数 + 新增文字」，并显示上次识别时间；便于知道什么时候识别到了什么。
 - PiP 窗口里若原生文件选择器打不开，可用小窗内的「在普通标签页打开上传」入口，用同一短时令牌在普通标签页上传文件。
 - Streamlit Cloud 需要 `packages.txt`（libgl1、libglib2.0-0t64、libgomp1）供 OpenCV/RapidOCR 使用；自托管 Dockerfile 已包含相应系统库。
-- 浏览器不支持画中画时，会提示并使用「备用：页面内速记窗」（同会话、保存到账号）。
+- 浏览器不支持画中画时：**手机 UA 会自动改为显示「📱 手机速记（页面内）」（同会话、保存到账号）**；桌面不支持时启动页也会直接显示不支持原因，不再等点击后才提示。
+- 手机浏览器没有系统级置顶悬浮窗（Document PiP 在 Chrome Android / Safari / iOS 不支持）。要真正悬浮在其他 App 上方，用**云版 APK**：打开后页面右下角「🪟 原生悬浮窗」，按系统提示授权「显示在其他应用上层」和通知；它保存到 App 本地「悬浮记录」，**不同步云版待分类**。
 - 手机端继续用 Android 原生悬浮球/小窗/全屏；不依赖电脑画中画。

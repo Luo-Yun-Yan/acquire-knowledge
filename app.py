@@ -4253,6 +4253,16 @@ def resolve_float_token(raw_token):
     return get_user(row["user_id"])
 
 
+def is_mobile_client():
+    """根据本次请求的 User-Agent 粗略判断手机浏览器；拿不到 UA 时不当作手机。"""
+    try:
+        headers = st.context.headers
+        ua = str(headers.get("User-Agent") or headers.get("user-agent") or "")
+    except Exception:
+        ua = ""
+    return bool(re.search(r"Android|iPhone|iPad|iPod|Mobile|IEMobile|Windows Phone", ua, re.IGNORECASE))
+
+
 def show_float_pip_button(user_id):
     """画出画中画悬浮窗入口：顶层启动页 + 短时令牌极简速记页。"""
     base_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/")
@@ -4580,11 +4590,19 @@ def show_tools(user):
     st.title("🧰 功能运行")
     st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
     st.subheader("1. 🪟 悬浮窗")
-    st.caption("桌面 Edge/Chrome 点下面按钮可打开真正的置顶画中画小窗；不需要重新登录、不下载程序。")
-    show_float_pip_button(user_id)
-    with st.popover("备用：页面内速记窗", use_container_width=True):
-        show_quick_float_form("tools")
-    st.caption("手机安卓 App 内另有原生悬浮窗（可显示在其他应用上层）；权限由系统设置授予。")
+    if is_mobile_client():
+        st.caption("手机浏览器不支持电脑那种置顶画中画小窗；下面是手机上实际能用的两种方式。")
+        st.markdown("#### 📱 手机速记（页面内）")
+        st.caption("不置顶：切到别的 App 时看不到；保存后直接进「我的资料 → 待分类」。")
+        show_quick_float_form("tools_mobile")
+        st.caption("要真正悬浮在其他 App 上方：用【拾知 · 云版 APK】，打开后页面右下角有「🪟 原生悬浮窗」；首次需允许「显示在其他应用上层」和通知。原生悬浮记录保存在 App 本地，不同步云版待分类。")
+        st.link_button("下载云版 APK（原生悬浮窗）", APK_CLOUD_URL, use_container_width=True)
+    else:
+        st.caption("桌面 Edge/Chrome 点下面按钮可打开真正的置顶画中画小窗；不需要重新登录、不下载程序。")
+        show_float_pip_button(user_id)
+        with st.popover("备用：页面内速记窗", use_container_width=True):
+            show_quick_float_form("tools")
+        st.caption("手机安卓 App 内另有原生悬浮窗（可显示在其他应用上层）；权限由系统设置授予。")
     st.divider()
     st.subheader("2. 🖼️ 图片转文字")
     show_ocr_panel(user)
