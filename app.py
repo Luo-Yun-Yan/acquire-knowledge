@@ -3257,7 +3257,7 @@ def show_sidebar(user):
         st.markdown("**🌐 另一个版本**")
         st.link_button("打开拾知 · 设备版", DEVICE_EDITION_URL, use_container_width=True)
         st.markdown(f'<a href="{DEVICE_EDITION_URL}" target="_self">如果打不开新标签，点这里在同一页打开设备版</a>', unsafe_allow_html=True)
-        st.code(DEVICE_EDITION_URL)
+        st.caption("设备版网址：" + DEVICE_EDITION_URL)
         st.caption("设备版是离线个人资料库，数据只保存在使用者自己的设备，不连接本服务器。")
     return page
 
