@@ -83,8 +83,10 @@
     const target = normalizeCloudServer(url) || DEFAULT_CLOUD_SERVER;
     const openLink = $("cloudOpenLink");
     const footerLink = $("cloudVersionLink");
-    if (openLink) openLink.href = target;
-    if (footerLink) footerLink.href = target;
+    // 公共云版先走“云版入口页”，它会在加载失败时自动给出帮助；自托管地址仍直连。
+    const openUrl = target === DEFAULT_CLOUD_SERVER ? "./cloud-entry.html" : target;
+    if (openLink) openLink.href = openUrl;
+    if (footerLink) footerLink.href = openUrl;
   }
 
   function initCloudServer() {

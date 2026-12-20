@@ -3141,6 +3141,18 @@ def write_remember_cookie(token):
     st.iframe(script, height=1)
 
 
+def announce_cloud_gateway_ready(nonce):
+    """云版在入口页 iframe 中实际运行后，向外层入口页报告“已加载出来”。"""
+    if not nonce:
+        return
+    script = (
+        "<script>setTimeout(function(){try{window.top.postMessage("
+        "{type:'shizhi-cloud-ready',nonce:" + json.dumps(nonce) + "},'*');"
+        "}catch(e){}},120);</script>"
+    )
+    st.iframe(script, height=1)
+
+
 def show_auth():
     """未登录时：空库先创建首个管理员，之后显示登录和注册表单。"""
     if st.session_state.pop("remember_auth_failed", False):
@@ -5051,6 +5063,12 @@ def main():
         st.caption("自托管云版不会把账号、资料或上传写到代码目录或运行电脑的当前位置，请按 README 设置 SHIZHI_DATA_DIR 或使用 Docker Compose。")
         return
     init_db()
+    gateway_nonce = st.query_params.get("gateway", "")
+    if isinstance(gateway_nonce, list):
+        gateway_nonce = gateway_nonce[0] if gateway_nonce else ""
+    gateway_nonce = str(gateway_nonce or "").strip()
+    if gateway_nonce:
+        announce_cloud_gateway_ready(gateway_nonce)
     raw_float = st.query_params.get("float", "")
     if isinstance(raw_float, list):
         raw_float = raw_float[0] if raw_float else ""

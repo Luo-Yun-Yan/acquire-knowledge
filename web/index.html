@@ -31,8 +31,9 @@
     <section class="panel" id="cloudHelpPanel" aria-label="手机打开云版帮助">
       <div class="panel-inner">
         <h2>📱 手机打不开云版？</h2>
-        <p>按云版链接后如果一直白屏、黑屏，先打开这个静态帮助页：里面有<strong>直连入口</strong>、等待唤醒的方法，并能一键改用设备版。</p>
-        <p><a class="download-link" href="./cloud-mobile-help.html">打开「手机进云版帮助页」→</a></p>
+        <p>不用手动找帮助：点下面的<strong>云版入口</strong>，它会先尝试加载云版；约 40 秒还没进入登录页，会自动显示帮助和设备版按钮。</p>
+        <p><a class="download-link" href="./cloud-entry.html">打开云版（自带帮助）→</a></p>
+        <p class="hint">也可以<a href="./cloud-mobile-help.html">直接看手机云版帮助页</a>。</p>
         <p class="hint">帮助页在 GitHub Pages 上，不依赖云版服务器；就算云版打不开，它也能打开。</p>
       </div>
     </section>
@@ -176,7 +177,7 @@
         <p class="hint">这里只是改「打开云端版」的跳转地址，<strong>不会把设备版资料上传或同步到云版</strong>，也不会用云版账号登录设备版。完全不用填也能正常离线使用；要换地址时，填公共云版或自己部署的云版地址，保存后会更新跳转入口。</p>
         <div class="backup-actions">
           <button type="button" id="saveCloudServerBtn" class="primary">保存并测试连接</button>
-          <a id="cloudOpenLink" class="download-link" href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开云端版 →</a>
+          <a id="cloudOpenLink" class="download-link" href="./cloud-entry.html" target="_blank" rel="noopener">打开云端版 →</a>
         </div>
         <p class="hint" id="cloudServerStatus">尚未保存自定义服务器地址。</p>
       </div>
@@ -184,7 +185,7 @@
 
     <div class="version-links">
       <p>当前网址：<span id="currentUrl"></span></p>
-      <p>需要账号、多设备使用或公开分享？<a id="cloudVersionLink" href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开拾知 · 云端版 →</a>（公网体验实例，数据在云端容器，可能重置）。也可<a href="https://github.com/Luo-Yun-Yan/acquire-knowledge#readme" target="_blank" rel="noopener">自托管到你自己的服务器</a>。</p>
+      <p>需要账号、多设备使用或公开分享？<a id="cloudVersionLink" href="./cloud-entry.html" target="_blank" rel="noopener">打开拾知 · 云端版 →</a>（公网体验实例，数据在云端容器，可能重置）。也可<a href="https://github.com/Luo-Yun-Yan/acquire-knowledge#readme" target="_blank" rel="noopener">自托管到你自己的服务器</a>。</p>
       <p><strong>手机打不开云版？</strong><a href="./cloud-mobile-help.html">先看手机云版帮助页 →</a></p>
       <p>安装成应用：Chrome / Edge 菜单 →「安装应用」或「添加到主屏幕」。设备版可离线使用，数据不会上传；两版数据不互通，可用导出 JSON 备份。</p>
     </div>

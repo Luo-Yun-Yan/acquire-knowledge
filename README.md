@@ -4,7 +4,7 @@
 
 拾知现在有云端版与设备版两份正式入口；云端版另有可长期保存的自托管部署方案：
 
-> 📱 **手机打不开云版？** 先看 [手机进云版帮助页](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-mobile-help.html)：有直连备用入口、等待/微信内置浏览器处理和设备版入口。
+> 📱 **手机打不开云版？** 先打开 [手机进云版入口](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-entry.html)：它先尝试加载云版，40 秒还没出来会自动显示帮助/设备版。也可看 [完整手机帮助](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-mobile-help.html)。
 
 | 版本 | 适合谁 | 数据保存在哪里 | 入口 |
 |---|---|---|---|
@@ -141,7 +141,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 - 云版登录后侧栏、设置页都有「打开拾知 · 设备版」链接，显示设备版网址；地址由 `SHIZHI_DEVICE_URL` 配置。
 - 设备版页脚直接打开公开云端版，并有自托管部署链接；云版侧栏/设置打开设备版。两版共享同一套名称/颜色功能，但**不做数据自动同步**。
-- 手机使用：设备版用手机浏览器打开 `/web/` 可安装到主屏幕；云端版直接手机浏览器打开 https://shizhi-cloud.streamlit.app；自托管版打开自己服务器的 HTTPS 地址。 手机云版白屏时，先看 [手机进云版帮助页](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-mobile-help.html)（直连入口、等待/微信内置浏览器处理、设备版备用）。
+- 手机使用：设备版用手机浏览器打开 `/web/` 可安装到主屏幕；云端版直接手机浏览器打开 https://shizhi-cloud.streamlit.app；自托管版打开自己服务器的 HTTPS 地址。 手机云版白屏时，用 [手机进云版入口](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-entry.html)（加载失败会自动显示帮助/设备版），或看 [完整手机帮助页](https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-mobile-help.html)。
 
 ## 不再提供的旧入口
 

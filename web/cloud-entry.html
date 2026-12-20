@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>正在打开拾知云版…</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --panel:#171c24; --text:#f5f7fa; --muted:#b8c4d4; --accent:#60a5fa; --border:#334155; --good:#34d399; --warn:#fbbf24; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif; line-height:1.7; }
+  [hidden] { display:none !important; }
+  .topbar { position:sticky; top:0; z-index:10; background:#111923; border-bottom:1px solid var(--border); }
+  .top-inner { max-width:760px; margin:0 auto; padding:10px 14px; display:flex; gap:10px; align-items:center; justify-content:space-between; }
+  .top-inner strong { font-size:.95rem; display:block; }
+  .top-inner .sub { color:var(--muted); font-size:.78rem; display:block; line-height:1.45; }
+  .top-inner button { flex:0 0 auto; border:1px solid #4b6385; background:#203149; color:#eef6ff; border-radius:10px; padding:8px 10px; min-height:40px; font-family:inherit; font-size:.88rem; cursor:pointer; }
+  .stage { max-width:760px; margin:0 auto; padding:18px 16px 36px; }
+  h1 { font-size:1.35rem; margin:6px 0 10px; }
+  h2 { font-size:1.12rem; margin:0 0 10px; }
+  p { margin:0 0 10px; }
+  .muted { color:var(--muted); }
+  .small { font-size:.88rem; }
+  .center { text-align:center; padding:18vh 0 0; }
+  .spinner { width:44px; height:44px; margin:0 auto 18px; border:4px solid #29394f; border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .spinner { animation:none; border-top-color:var(--accent); } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:16px; margin:0 0 13px; }
+  .card.warn { border-color:var(--warn); background:#2b230e; }
+  .actions { display:flex; flex-direction:column; gap:10px; margin:12px 0 0; }
+  a.big, button.big { display:block; width:100%; text-align:center; font-weight:800; text-decoration:none; border-radius:12px; padding:13px 14px; min-height:50px; font-size:1.02rem; font-family:inherit; cursor:pointer; border:1px solid transparent; line-height:1.4; }
+  a.primary { background:var(--accent); color:#081220; }
+  a.secondary, button.secondary { background:#21324a; color:#edf6ff; border-color:#4b6385; }
+  a.good { background:#0e3b2f; color:#b8ffdf; border-color:var(--good); }
+  .links { display:flex; flex-wrap:wrap; gap:14px; margin-top:13px; font-size:.9rem; }
+  .links a { color:#9cc7ff; }
+  .phone { margin-top:10px; }
+  .step { margin:8px 0; padding-left:1.25em; }
+  .probe { position:fixed; left:-10000px; top:-10000px; width:2px; height:2px; opacity:0; border:0; pointer-events:none; }
+  footer { color:var(--muted); font-size:.8rem; text-align:center; margin-top:18px; }
+  body[data-state="ready"] #fallback { display:none !important; }
+  body[data-state="fallback"] #loading { display:none; }
+</style>
+</head>
+<body data-state="loading">
+<header class="topbar">
+  <div class="top-inner">
+    <div>
+      <strong id="topTitle">正在打开云版…</strong>
+      <span class="sub" id="topHint">首次可能需要 30–60 秒；这里会等到加载出来，或者自动给出帮助。</span>
+    </div>
+    <button type="button" id="showHelp">打不开？</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section id="loading" class="center" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <h1>正在打开拾知云版…</h1>
+    <p>正在确认云版是否已经加载出来，请先别反复刷新。</p>
+    <p class="muted small" id="countdown">约 40 秒后如果还进不去，会自动显示帮助。</p>
+  </section>
+
+  <section id="fallback" hidden aria-live="assertive">
+    <h1>云版还没加载出来？</h1>
+    <div class="card warn">
+      <p><strong>这不是你的账号问题。</strong>Streamlit Community Cloud 可能正在休眠/唤醒，或手机网络到它的线路较慢。</p>
+      <p class="small muted" id="wechatFallback" hidden>你在微信里。请点右上角「···」→「在浏览器打开」再试，或直接用下面的设备版。</p>
+    </div>
+
+    <div class="card">
+      <h2>接下来可以这样做</h2>
+      <div class="actions">
+        <a class="big primary" href="https://shizhi-cloud.streamlit.app/" target="_blank" rel="noopener">在普通标签页直接打开云版</a>
+        <a class="big good" href="./">先用设备版（离线、通常能秒开）</a>
+        <a class="big secondary" href="./cloud-mobile-help.html">打开完整手机帮助页</a>
+        <button type="button" class="big secondary" id="retry">重新等待一次</button>
+      </div>
+      <div class="links">
+        <a href="./cloud-mobile-help.html">完整帮助</a>
+        <a href="./">设备版</a>
+        <a href="https://shizhi-cloud.streamlit.app/" target="_blank" rel="noopener">云版普通入口</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>小提示</h2>
+      <ul class="step">
+        <li>白屏先等 30–60 秒。若看到 “Yes, get this app back up!” 点它，再等约 1 分钟。</li>
+        <li>设备版不经过 Streamlit 服务器，所以它能打开并不代表云版已经加载完成。</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>拾知 · 云版入口检查页（GitHub Pages 静态页）</footer>
+<iframe class="probe" id="probeFrame" title="云版加载探测" aria-hidden="true" tabindex="-1"></iframe>
+
+<script>
+(function () {
+  "use strict";
+  var TIMEOUT_MS = 40000;
+  var CLOUD_ROOT = "https://shizhi-cloud.streamlit.app/";
+  var PROBE_BASE = "https://shizhi-cloud.streamlit.app/~/+/";
+  var startedAt = Date.now();
+  var ready = false;
+  var fallbackShown = false;
+  var nonce = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+  var frame = document.getElementById("probeFrame");
+  var fallback = document.getElementById("fallback");
+  var loading = document.getElementById("loading");
+  var countdown = document.getElementById("countdown");
+  var topTitle = document.getElementById("topTitle");
+  var topHint = document.getElementById("topHint");
+
+  function isWechat() { return /MicroMessenger/i.test(navigator.userAgent || ""); }
+  if (isWechat()) document.getElementById("wechatFallback").hidden = false;
+
+  function showFallback() {
+    if (ready || fallbackShown) return;
+    fallbackShown = true;
+    document.body.dataset.state = "fallback";
+    fallback.hidden = false;
+    loading.hidden = true;
+    topTitle.textContent = "云版还没加载出来";
+    topHint.textContent = "可以看下面的帮助，或点右上角「打不开？」。";
+  }
+
+  function markReady() {
+    if (ready) return;
+    ready = true;
+    document.body.dataset.state = "ready";
+    fallback.hidden = true;
+    topTitle.textContent = "云版已加载，正在进入登录页…";
+    topHint.textContent = "正在跳转到云版的普通入口。";
+    window.setTimeout(function () { window.location.replace(CLOUD_ROOT); }, 250);
+  }
+
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (data && data.type === "shizhi-cloud-ready" && data.nonce === nonce) markReady();
+  });
+
+  document.getElementById("showHelp").addEventListener("click", showFallback);
+  document.getElementById("retry").addEventListener("click", function () { window.location.reload(); });
+
+  function tick() {
+    if (ready) return;
+    var remain = Math.max(0, Math.ceil((TIMEOUT_MS - (Date.now() - startedAt)) / 1000));
+    countdown.textContent = remain > 0
+      ? "约 " + remain + " 秒后如果还进不去，会自动显示帮助。"
+      : "还没有加载出来，已为你显示帮助。";
+    if (remain <= 0) showFallback();
+  }
+  tick();
+  window.setInterval(tick, 500);
+
+  // The hidden probe uses Streamlit's direct app path (we verified it renders a login page).
+  // After it reports ready, we navigate the top-level window to the normal root (where login works).
+  frame.src = PROBE_BASE + "?gateway=" + encodeURIComponent(nonce);
+})();
+</script>
+</body>
+</html>

@@ -69,16 +69,16 @@
 
   <section class="card" aria-label="打开云版">
     <h2>① 先打开云版</h2>
-    <p class="small muted">先试「直连入口」：它绕过 share.streamlit.io 的跨站登录跳转，有时会更容易。直连不一定更快，但值得试。</p>
+    <p class="small muted">先点「打开云版（带自动帮助）」：入口会先尝试加载云版；约 40 秒没进入登录页，会自动显示帮助和设备版按钮。</p>
     <div class="actions">
-      <a class="big primary" href="https://shizhi-cloud.streamlit.app/~/+/">打开云版 · 直连入口</a>
+      <a class="big primary" href="./cloud-entry.html">打开云版（带自动帮助）</a>
       <a class="big secondary" href="https://shizhi-cloud.streamlit.app/">打开云版 · 普通入口</a>
     </div>
     <details>
-      <summary>复制直连地址（在微信里可以粘到系统浏览器）</summary>
+      <summary>复制云版入口地址（在微信里可以粘到系统浏览器）</summary>
       <div class="urlbox">
-        <code class="url" id="directUrl">https://shizhi-cloud.streamlit.app/~/+/</code>
-        <button type="button" id="copyDirect">复制直连地址</button>
+        <code class="url" id="directUrl">https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-entry.html</code>
+        <button type="button" id="copyDirect">复制云版入口地址</button>
         <span class="copy-state" id="copyState" role="status"></span>
       </div>
     </details>
@@ -135,7 +135,7 @@
   var btn = document.getElementById("copyDirect");
   var urlBox = document.getElementById("directUrl");
   var state = document.getElementById("copyState");
-  var directUrl = "https://shizhi-cloud.streamlit.app/~/+/";
+  var directUrl = "https://luo-yun-yan.github.io/acquire-knowledge/web/cloud-entry.html";
 
   function flash(text) {
     state.textContent = text;
