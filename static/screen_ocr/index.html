@@ -42,7 +42,10 @@
   }
 
   function resize() {
-    send("streamlit:setFrameHeight", { height: Math.ceil(document.body.scrollHeight) + 6 });
+    // The panel lives in a hidden Streamlit tab at first load: scrollHeight can be 0.
+    // Keep a usable minimum and notify on later layout changes so the button is not clipped.
+    var height = Math.max(190, Math.ceil(document.body.scrollHeight) + 6);
+    send("streamlit:setFrameHeight", { height: height });
   }
 
   window.addEventListener("message", function (event) {
@@ -53,6 +56,10 @@
 
   send("streamlit:componentReady", { apiVersion: 1 });
   resize();
+  if (window.ResizeObserver) {
+    try { new ResizeObserver(resize).observe(document.body); } catch (err) {}
+  }
+  window.addEventListener("resize", resize);
 
   async function startCapture() {
     if (active || starting) return;

@@ -17,7 +17,7 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="logo" aria-hidden="true">拾</span>
+      <img class="logo" src="./icon-192.png" alt="拾知">
       <div>
         <h1>拾知 · 设备版</h1>
         <p>本地离线优先 · 核心功能不用服务器 / API · 数据只在这台设备的浏览器 IndexedDB</p>
@@ -72,7 +72,7 @@
             <button type="button" id="aiOrganizeBtn" class="secondary">✨ AI 整理</button>
             <button type="submit" class="primary">添加资料</button>
           </div>
-          <p class="hint">AI 整理需要先在下方「设置」里填 DeepSeek API Key；没有 Key 或 AI 失败会自动退回本地关键词规则。</p>
+          <p class="hint">AI 整理需要先在下方「设置」里选接口并填 API Key（DeepSeek 或 OpenAI 兼容）；没有 Key 或 AI 失败会自动退回本地关键词规则。</p>
         </form>
       </div>
     </details>
@@ -135,14 +135,24 @@
             </div>
           </fieldset>
           <hr class="divider">
-          <label class="field"><span>DeepSeek API Key（可选 · 只保存在这个浏览器）</span>
+          <label class="field"><span>AI 接口类型</span>
+            <select id="apiProviderSelect">
+              <option value="deepseek">DeepSeek</option>
+              <option value="openai">其他 OpenAI 兼容接口</option>
+            </select>
+          </label>
+          <label class="field"><span>API Base URL</span>
+            <input id="apiBaseUrlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com">
+          </label>
+          <p class="hint" id="apiBaseUrlHint">DeepSeek 默认 Base URL 是 https://api.deepseek.com；选 OpenAI 兼容时填服务商给你的 Base URL，例如 https://api.openai.com/v1。本程序会自动补 /chat/completions。</p>
+          <label class="field"><span>API Key（可选 · 只保存在这个浏览器）</span>
             <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
           </label>
           <p class="hint" id="apiKeyState">还没有保存 API Key。</p>
           <label class="field"><span>模型名</span>
             <input id="modelInput" type="text" value="deepseek-flash" spellcheck="false">
           </label>
-          <p class="hint">可选联网：Key 只保存在本机浏览器 localStorage，不会显示在页面、导出 JSON 或发给本应用的任何服务器；只有点「AI 整理」时才会把正文发给你填写的 DeepSeek 接口。留空 Key 或没有网络时，仍可使用本地规则整理和全部离线资料功能。</p>
+          <p class="hint">可选联网：Key、接口地址和模型只保存在本机浏览器 localStorage，不会显示在页面、导出 JSON 或发给本应用的任何服务器；只有点「AI 整理」时才会把正文发给你设置的接口（DeepSeek 或 OpenAI 兼容 Base URL）。留空 Key 或没有网络时，仍可使用本地规则整理和全部离线资料功能。</p>
           <div class="actions"><button type="submit" class="primary">保存设置</button></div>
         </form>
       </div>

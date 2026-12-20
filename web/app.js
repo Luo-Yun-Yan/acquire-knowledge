@@ -12,7 +12,9 @@
     theme: "black",
     fontSize: "medium",
     apiKey: "",
-    model: "deepseek-flash"
+    model: "deepseek-flash",
+    apiProvider: "deepseek",
+    apiBaseUrl: "https://api.deepseek.com"
   };
   const DEFAULT_CUSTOM_THEME = {
     bg: "#0f1115",
@@ -234,6 +236,13 @@
     return errors;
   }
 
+  function chatEndpoint(settings) {
+    let base = String(settings.apiBaseUrl || "").trim().replace(/\/+$/, "");
+    if (!base && settings.apiProvider === "deepseek") base = "https://api.deepseek.com";
+    if (!base) return "";
+    return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+  }
+
   function loadSettings() {
     const raw = safeLoadJson(SETTINGS_KEY, {});
     const settings = Object.assign({}, DEFAULT_SETTINGS, { customTheme: normalizeCustomTheme(null) });
@@ -242,6 +251,8 @@
       if (Object.prototype.hasOwnProperty.call(FONT_NAMES, raw.fontSize)) settings.fontSize = raw.fontSize;
       if (typeof raw.apiKey === "string") settings.apiKey = raw.apiKey;
       if (typeof raw.model === "string" && raw.model.trim()) settings.model = raw.model.trim();
+      if (raw.apiProvider === "deepseek" || raw.apiProvider === "openai") settings.apiProvider = raw.apiProvider;
+      if (typeof raw.apiBaseUrl === "string") settings.apiBaseUrl = raw.apiBaseUrl.trim();
       settings.customTheme = normalizeCustomTheme(raw.customTheme);
     }
     return settings;
@@ -739,7 +750,7 @@
     const settings = loadSettings();
     if (!settings.apiKey) {
       fillOrganized(localOrganize(text));
-      toast("没有配置 DeepSeek API Key，已用本地关键词规则整理。", "warn");
+      toast("没有配置 AI API Key，已用本地关键词规则整理。", "warn");
       return;
     }
     const button = $("aiOrganizeBtn");
@@ -747,7 +758,9 @@
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 30000);
     try {
-      const response = await fetch("https://api.deepseek.com/chat/completions", {
+      const endpoint = chatEndpoint(settings);
+      if (!endpoint) throw new Error("请先在设置里填写 API Base URL");
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -755,12 +768,11 @@
         },
         signal: controller.signal,
         body: JSON.stringify({
-          model: settings.model || "deepseek-flash",
+          model: settings.model || (settings.apiProvider === "deepseek" ? "deepseek-flash" : ""),
           messages: [
             { role: "system", content: "你是学习资料整理助手，只输出合法 JSON，格式：{\"title\":\"...\",\"summary\":\"...\",\"tags\":[\"...\"]}。" },
             { role: "user", content: "请整理下面文字：title 不超过 20 字，summary 不超过 60 字；tags 是 0 到 3 个短标签。\n\n" + text }
           ],
-          response_format: { type: "json_object" },
           stream: false
         })
       });
@@ -817,6 +829,8 @@
       $(CUSTOM_THEME_INPUT_IDS[key]).value = settings.customTheme[key];
     });
     updateCustomThemeVisibility();
+    $("apiProviderSelect").value = settings.apiProvider === "openai" ? "openai" : "deepseek";
+    $("apiBaseUrlInput").value = settings.apiBaseUrl || (settings.apiProvider === "openai" ? "" : "https://api.deepseek.com");
     $("modelInput").value = settings.model || "deepseek-flash";
     $("apiKeyInput").value = "";
     $("apiKeyInput").placeholder = settings.apiKey ? "已保存（不回显）" : "sk-…";
@@ -838,20 +852,36 @@
         return;
       }
     }
-    const model = $("modelInput").value.trim() || "deepseek-flash";
+    const apiProvider = $("apiProviderSelect").value === "openai" ? "openai" : "deepseek";
+    let apiBaseUrl = $("apiBaseUrlInput").value.trim().replace(/\/+$/, "");
+    if (!apiBaseUrl && apiProvider === "deepseek") apiBaseUrl = "https://api.deepseek.com";
+    try {
+      const parsedBase = new URL(apiBaseUrl);
+      if (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") throw new Error("protocol");
+    } catch (baseError) {
+      toast("请填写 http:// 或 https:// 开头的 API Base URL（DeepSeek 默认 https://api.deepseek.com）。", "error");
+      return;
+    }
+    const model = $("modelInput").value.trim() || (apiProvider === "deepseek" ? "deepseek-flash" : "");
+    if (!model) {
+      toast("请填写模型名（OpenAI 兼容接口的模型名由服务商提供）。", "error");
+      return;
+    }
     const enteredKey = $("apiKeyInput").value.trim();
     const next = {
       theme: theme,
       fontSize: fontSize,
       apiKey: enteredKey ? enteredKey : current.apiKey,
       model: model,
+      apiProvider: apiProvider,
+      apiBaseUrl: apiBaseUrl,
       customTheme: customTheme
     };
     try {
       saveSettings(next);
       applyTheme(next);
       populateSettingsForm();
-      toast("设置已保存；API Key 不会回显。", "success");
+      toast("设置已保存；API Key 不会回显。AI 接口：" + (apiProvider === "deepseek" ? "DeepSeek" : "OpenAI 兼容"), "success");
     } catch (error) {
       toast("保存设置失败：" + errorMessage(error), "error");
     }

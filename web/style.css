@@ -179,7 +179,8 @@ a { color: var(--accent); }
   align-items: center;
   justify-content: center;
   border-radius: 13px;
-  background: var(--accent);
+  background: transparent;
+  object-fit: cover;
   color: var(--accent-contrast);
   font-size: 1.45rem;
   font-weight: 800;

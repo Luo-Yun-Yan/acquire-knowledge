@@ -3160,7 +3160,7 @@ def show_sidebar(user):
             f"{avatar_html(user['id'], 28)} **{html.escape(user['username'])}**",
             unsafe_allow_html=True,
         )
-        pages = ["我的资料", "图片转文字", "分享区", "个人主页", "思维导图", "功能运行", "设置", "意见反馈", "使用说明"]
+        pages = ["我的资料", "分享区", "个人主页", "思维导图", "功能运行", "设置", "意见反馈", "使用说明"]
         if user["is_admin"]:
             pages.append("管理")
         nav_request = st.session_state.pop("nav_request", None)
@@ -3326,9 +3326,6 @@ def show_my_records(user):
     else:
         st.caption("标签说明：还没有标签，请在下面的「标签管理」里新增。")
 
-    if st.button("🖼️ 图片转文字：上传截图，提取文字", key="goto_ocr_page", use_container_width=True):
-        st.session_state.nav_request = "图片转文字"
-        st.rerun()
     inbox_records = [record for record in list_records(user_id) if record.get("inbox")]
     show_inbox_records(user_id, inbox_records, label_names)
     st.divider()
@@ -3336,7 +3333,7 @@ def show_my_records(user):
     with st.expander("🏷️ 标签管理"):
         show_tag_manager(user_id, labels)
 
-    ocr_on = True
+    ocr_on = False
 
     version = st.session_state.get("form_version", 0)
     tag_version = st.session_state.get("tags_version", 0)
@@ -4474,10 +4471,9 @@ def show_quick_float_form(prefix):
     show_float_capture_form(st.session_state.get("user_id"), prefix)
 
 
-def show_ocr_page(user):
-    """独立图片转文字页：识别后可校对，再保存为资料。"""
+def show_ocr_panel(user):
+    """功能运行页里的统一图片转文字面板：识别后可校对，再保存为资料。"""
     user_id = user["id"]
-    st.title("🖼️ 图片转文字")
     st.caption("上传一张清晰截图，由服务器本地 RapidOCR 提取文字（不调用外部 AI）。识别后可修改，再保存进资料库。")
     version = st.session_state.get("ocr_page_version", 0)
     image = st.file_uploader(
@@ -4522,7 +4518,7 @@ def show_ocr_page(user):
                     st.session_state.pop("ocr_page_text", None)
                     st.session_state.flash = ("success", "已把识别文字存进资料库：" + result["title"])
                     st.rerun()
-    st.caption("小贴士：同一张截图可直接在「我的资料 → 添加资料」的 OCR 区域识别；也可以从悬浮窗的「全屏识别」连续摘录文字草稿。")
+    st.caption("小贴士：这里只保留一个图片转文字入口；如需连续识别，可使用悬浮窗的「全屏识别」草稿。")
 
 
 def show_tools(user):
@@ -4538,56 +4534,7 @@ def show_tools(user):
     st.caption("手机安卓 App 内另有原生悬浮窗（可显示在其他应用上层）；权限由系统设置授予。")
     st.divider()
     st.subheader("2. 🖼️ 图片转文字")
-    st.caption("用 RapidOCR 把图片里的文字取出来，可修改后按现有规则整理并保存成一条资料。")
-    ocr_version = st.session_state.get("tools_ocr_version", 0)
-    tool_ocr_upload = st.file_uploader(
-        "上传图片（png/jpg/jpeg/webp，≤5MB）",
-        type=["png", "jpg", "jpeg", "webp"],
-        key=f"tools_ocr_upload_{ocr_version}",
-    )
-    if st.button("识别图片文字", key=f"tools_ocr_recognize_{ocr_version}"):
-        problem = validate_ocr_upload(tool_ocr_upload)
-        if problem:
-            st.warning(problem)
-        else:
-            recognized, error = recognize_image(tool_ocr_upload.getvalue())
-            if error:
-                st.warning(error)
-            elif not recognized.strip():
-                st.warning("没有识别出文字，请换一张清晰的图片。")
-            else:
-                st.session_state[f"tools_ocr_text_{ocr_version}"] = recognized
-    ocr_text_key = f"tools_ocr_text_{ocr_version}"
-    if ocr_text_key in st.session_state:
-        tool_ocr_text = st.text_area("识别出的文字（可修改）", key=ocr_text_key)
-        if st.button("自动整理并保存", key=f"tools_ocr_save_{ocr_version}"):
-            content = tool_ocr_text.strip()
-            if not content:
-                st.warning("识别文字不能为空。")
-            elif tool_ocr_upload is None:
-                st.warning("请重新上传原图后再保存，才能保留 OCR 原图。")
-            else:
-                problem = validate_ocr_upload(tool_ocr_upload)
-                if problem:
-                    st.warning(problem)
-                else:
-                    source_image, _ = copy_upload(tool_ocr_upload)
-                    result = organize(content, user_id)
-                    add_record(
-                        user_id,
-                        "text",
-                        content,
-                        result["title"],
-                        result["tags"],
-                        result["summary"],
-                        source_image,
-                    )
-                    st.session_state.tools_ocr_version = ocr_version + 1
-                    st.session_state.flash = (
-                        "success",
-                        "已把识别文字存进资料库（自动整理标题、摘要、标签）。",
-                    )
-                    st.rerun()
+    show_ocr_panel(user)
     st.divider()
 
     st.subheader("3. 🌐 翻译")
@@ -5115,8 +5062,6 @@ def main():
         show_home(user)
     elif page == "思维导图":
         show_mindmap(user)
-    elif page == "图片转文字":
-        show_ocr_page(user)
     elif page == "功能运行":
         show_tools(user)
     elif page == "设置":

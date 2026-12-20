@@ -50,7 +50,7 @@
 - 文本、图片、文件、视频资料；标题、正文/说明、标签、摘要；按标题/正文/标签搜索、按标签筛选；删除。
 - 图片、文件、视频以 Blob 存 **当前浏览器 IndexedDB**；显示/下载用临时 `URL.createObjectURL`。
 - **导出 JSON / 导入 JSON 备份**：导出包含四类型及附件 base64，换设备时导入即可恢复；清缓存、清站点数据、换浏览器都会丢，要自己备份。
-- 可选 AI：设置里填 DeepSeek API Key 和模型名（默认 `deepseek-flash`），点「AI 整理」时直接从浏览器请求 `https://api.deepseek.com/chat/completions`，要求只返回 JSON `{title, summary, tags}`；没有 Key、失败或格式不对退回本地关键词规则。Key 存 `localStorage`，输入是密码框，保存后清空、不回显、不写入导出 JSON。不配置 Key 就完全离线。
+- 可选 AI：设置里可选 DeepSeek 或「OpenAI 兼容接口」，填 API Base URL、模型名和 API Key（DeepSeek 默认 `https://api.deepseek.com`、`deepseek-flash`）。点「AI 整理」时从浏览器直接请求该接口的 `/chat/completions`，要求只返回 JSON `{title, summary, tags}`；没有 Key、失败或格式不对退回本地关键词规则。Key/地址/模型只存 `localStorage`，输入是密码框，保存后清空、不回显、不写入导出 JSON。不配置 Key 就完全离线。
 - 可安装成 PWA：Chrome/Edge 浏览器菜单 →「安装应用」或「添加到主屏幕」；`manifest.webmanifest` + `sw.js` 缓存公开壳资源，网络优先、断网用缓存。页面页脚显示当前网址、直接打开云端版的链接和自托管部署链接。**不提供假的 APK 下载**；如果以后要做安卓安装包，只是用 Capacitor 包同一个设备版页面，不另建数据源。
 - 没有账号、多人分享、评论点赞等云端功能；其中每份数据只属于当前设备。
 
@@ -63,7 +63,7 @@
 ### 设备版链接
 
 - 设备版页脚 → 「打开拾知 · 云端版」→ https://shizhi-cloud.streamlit.app （完整功能）；旁边也有本仓库 README 的自托管部署链接。
-- 设备版自身不调用拾知服务器；AI 整理只有使用者主动点击且填了 Key 才访问 DeepSeek；其余不上传。
+- 设备版自身不调用拾知服务器；AI 整理只有使用者主动点击且填了 Key 才访问其设置的 DeepSeek 或 OpenAI 兼容接口；其余不上传。
 
 ## 自托管云版（长期保存，部署到自己的云服务器）
 
