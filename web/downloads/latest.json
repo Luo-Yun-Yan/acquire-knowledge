@@ -1,14 +1,14 @@
 {
-  "versionCode": 5,
-  "versionName": "5.0.0",
+  "versionCode": 6,
+  "versionName": "6.0.0",
   "releasedAt": "2026-12-20",
-  "notes": "安装包精简：去掉手机用不到的 x86/x86_64 模拟器原生库，并压缩 native 库；其余功能不变。",
+  "notes": "v6.0.0：安卓悬浮窗全屏摘录新增实时摘录（最近6条+更新时间，全屏控制显示最近文字）；小窗打开时继续识别，全屏控制时暂停；APK约13MB。",
   "device": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk",
-    "sha256": "eb55e7c41d07a592c878a83dea5a986a0c5b98cdd76d4dc8f8fc394a35288559"
+    "sha256": "ef79c4f93a3d13bcee6202def401cd3980c5f12668a1a771733adfa78c8a1f6f"
   },
   "cloud": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk",
-    "sha256": "1998275cadada532992250eca39854ec5cc720b502ec3d23dd1d5069e221e5c4"
+    "sha256": "b4eec1ecc7bb0571f362ccc00f0d5fb8e80eef92e5028ff45f1baabca8ac39b0"
   }
 }
