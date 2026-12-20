@@ -125,7 +125,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 ### 云版功能概览
 
-- 账号注册/登录/退出；管理员；多用户隔离；头像上传。 登录默认勾选「在这台设备上自动登录（30 天）」，使用随机 token（库中只存 SHA-256 哈希）+ cookie，不保存明文账号密码；退出时撤销并清除。
+- 账号注册/登录/退出；管理员；多用户隔离；头像上传。 登录默认勾选「在这台设备上自动登录（30 天）」，使用随机 token（库中只存 SHA-256 哈希）存 cookie/localStorage，页面会自动恢复登录，不保存明文账号密码；退出时撤销并清 cookie/localStorage。
 - 资料库：文本、图片、文件、视频（视频 mp4/webm ≤100MB 存 `data/videos/`），标签管理、规则整理、多 API 渠道 AI 整理（Key 只存服务器 DB，密码框不回显）、OCR（RapidOCR，默认开启；统一入口为「功能运行 → 2. 图片转文字」）、翻译、链接总结、动态思维导图导出。
 - 「设置 → 模型与 API」：每账号多个 DeepSeek / OpenAI 兼容渠道、新增/编辑/删除/设为当前/测试连接；无 Key 或失败回退规则/原文并提示。
 - **分享区**：统一一份「📤 上传分享（文本 / 图片 / 文件 / 视频）」表单：标题必填 ≤60 字；文本必填正文；图片 png/jpg/jpeg/gif/webp/bmp ≤10MB；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB；可填正文说明和标签。提交先显示确认框（确认前不写库/不落盘），确认后写 `shares.type/content/file_path`，上传附件保存在 `data/share_uploads/`。列表按类型用 `st.write` / `st.image` / `st.download_button` / `st.video`。
