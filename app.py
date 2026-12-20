@@ -23,8 +23,12 @@ from uuid import uuid4
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 APP_DIR = Path(__file__).resolve().parent
+screen_ocr_component = components.declare_component(
+    "shizhi_screen_ocr", path=str(APP_DIR / "static" / "screen_ocr")
+)
 _DATA_DIR_ENV = (os.environ.get("SHIZHI_DATA_DIR") or "").strip()
 _DATA_DIR_SECRET = ""
 if not _DATA_DIR_ENV:
@@ -268,6 +272,7 @@ def export_backup_json(user_id):
             "content": record["content"] if record["type"] == "text" else "",
             "tags": split_list(record.get("tags") or ""),
             "createdAt": record.get("created_at") or "",
+            "inbox": bool(record.get("inbox")),
         }
         if record["type"] != "text":
             path_text = record.get("content") or ""
@@ -353,16 +358,19 @@ def import_backup_json(user_id, raw_text):
                 if tag and tag not in tag_list:
                     tag_list.append(tag)
             tag_list = tag_list[:20]
+            inbox_flag = 1 if raw.get("inbox") else 0
+            if inbox_flag:
+                tag_list = []
             created_at = str(raw.get("createdAt") or "").strip()[:40] or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             with closing(sqlite3.connect(DB_PATH)) as conn:
                 for tag in tag_list:
                     conn.execute("INSERT OR IGNORE INTO tags (user_id, name, description, keywords) VALUES (?, ?, '', '')", (user_id, tag))
                 conn.execute(
-                    "INSERT INTO records (user_id, type, content, title, category, created_at, tags, summary, source_url) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO records (user_id, type, content, title, category, created_at, tags, summary, source_url, inbox) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         user_id, record_type, content, title, tag_list[0] if tag_list else "",
-                        created_at, ",".join(tag_list), summary, str(raw.get("sourceUrl") or "")[:500],
+                        created_at, ",".join(tag_list), summary, str(raw.get("sourceUrl") or "")[:500], inbox_flag,
                     ),
                 )
                 conn.commit()
@@ -522,7 +530,7 @@ USAGE_TEXT = r"""
 ## 🧰 功能运行
 - **位置**：左侧导航「功能运行」。
 - **作用**：悬浮窗、图片转文字、翻译、链接总结，共四个工具。
-- **悬浮窗**：桌面 Edge/Chrome 点「打开画中画悬浮窗」会打开真正的置顶小窗（Document Picture-in-Picture，短时令牌免重新登录）；小窗只用于新增文本速记，保存到当前账号。不支持的浏览器可改用「备用：页面内速记窗」。安卓 App 内另有原生悬浮球/小窗/全屏，权限由系统设置授予。
+- **悬浮窗**：桌面 Edge/Chrome 点「打开画中画悬浮窗」会打开真正的置顶小窗（Document Picture-in-Picture，短时令牌免重新登录）。小窗有「快速存放」和「全屏识别」两个页签：快速存放可写文本、上传图片/文件/视频（可多选），都直接进「我的资料 → 待分类」，不自动分类；全屏识别授权共享整个屏幕后自动提取屏幕文字，只进入未保存草稿，点确认后才保存到待分类。不支持的浏览器可改用「备用：页面内速记窗」。安卓 App 内另有原生悬浮球/小窗/全屏，权限由系统设置授予。
 - **用法**：OCR 选图片后识别，可修改并保存；翻译输入文本后点翻译，可把译文保存为资料；链接总结粘贴公开网页链接，抓取后生成摘要/要点可修改保存。
 - **注意**：翻译/链接总结走当前 API 渠道，失败退回原文或本地规则摘要；链接总结只抓公开网页，拒绝本机和内网地址，不绕过付费。
 
@@ -1273,7 +1281,8 @@ def init_db():
                     summary TEXT NOT NULL DEFAULT '',
                     source_image TEXT NOT NULL DEFAULT '',
                     source_url TEXT NOT NULL DEFAULT '',
-                    hidden INTEGER NOT NULL DEFAULT 0
+                    hidden INTEGER NOT NULL DEFAULT 0,
+                    inbox INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
@@ -1439,6 +1448,15 @@ def init_db():
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_float_tokens_expires ON float_tokens(expires_at)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS screen_ocr_drafts (
+                user_id INTEGER PRIMARY KEY,
+                content TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
         seed_default_channels(conn)
         conn.commit()
 
@@ -1487,7 +1505,8 @@ def migrate_records_video(conn):
                 summary TEXT NOT NULL DEFAULT '',
                 source_image TEXT NOT NULL DEFAULT '',
                 source_url TEXT NOT NULL DEFAULT '',
-                hidden INTEGER NOT NULL DEFAULT 0
+                hidden INTEGER NOT NULL DEFAULT 0,
+                    inbox INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -1503,6 +1522,8 @@ def migrate_records_video(conn):
     cols = [item[1] for item in conn.execute("PRAGMA table_info(records)")]
     if "hidden" not in cols:
         conn.execute("ALTER TABLE records ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+    if "inbox" not in cols:
+        conn.execute("ALTER TABLE records ADD COLUMN inbox INTEGER NOT NULL DEFAULT 0")
 
 
 def get_tags(user_id):
@@ -1554,7 +1575,7 @@ def delete_tag(user_id, name):
         conn.commit()
 
 
-def add_record(user_id, record_type, content, title, tags, summary="", source_image="", source_url=""):
+def add_record(user_id, record_type, content, title, tags, summary="", source_image="", source_url="", inbox=False):
     """为指定用户存入一条带标签、摘要、可选原图和来源链接的记录并返回它的 id。"""
     if isinstance(tags, str) or tags is None:
         tag_list = split_list(tags)
@@ -1564,7 +1585,7 @@ def add_record(user_id, record_type, content, title, tags, summary="", source_im
     with closing(sqlite3.connect(DB_PATH)) as conn:
         cursor = conn.execute(
             "INSERT INTO records (user_id, type, content, title, category, created_at, tags, summary, "
-            "source_image, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "source_image, source_url, inbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 user_id,
                 record_type,
@@ -1576,10 +1597,45 @@ def add_record(user_id, record_type, content, title, tags, summary="", source_im
                 (summary or "").strip(),
                 source_image or "",
                 source_url or "",
+                1 if inbox else 0,
             ),
         )
         conn.commit()
         return cursor.lastrowid
+
+
+def classify_record(user_id, record_id, tags):
+    """把待分类资料用选定标签归类，移出待分类；至少需要一个标签。"""
+    tag_list = []
+    for tag in (tags or []):
+        name = str(tag).strip()
+        if name and name not in tag_list:
+            tag_list.append(name)
+    if not tag_list:
+        return False
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        owner = conn.execute(
+            "SELECT 1 FROM records WHERE id = ? AND user_id = ?", (record_id, user_id)
+        ).fetchone()
+        if owner is None:
+            return False
+        conn.execute(
+            "UPDATE records SET tags = ?, category = ?, inbox = 0 WHERE id = ? AND user_id = ?",
+            (",".join(tag_list), tag_list[0], record_id, user_id),
+        )
+        conn.commit()
+    return True
+
+
+def move_record_to_inbox(user_id, record_id):
+    """把一条自己的资料放回待分类，并清空自动标签。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        cursor = conn.execute(
+            "UPDATE records SET inbox = 1, tags = '', category = '' WHERE id = ? AND user_id = ?",
+            (record_id, user_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
 
 
 def list_records(user_id):
@@ -3198,6 +3254,64 @@ def show_tag_manager(user_id, labels):
             st.rerun()
 
 
+def show_inbox_records(user_id, inbox_records, label_names):
+    """画出我的资料里的待分类区块，允许预览并选择标签后确认归类。"""
+    st.subheader(f"📥 待分类（{len(inbox_records)}）")
+    if not inbox_records:
+        st.caption("还没有待分类资料。悬浮速记、全屏识别草稿确认后，会先进入这里。")
+        return
+    st.caption("这些资料还没有分类，不会出现在下面的正式资料列表。确认归类后才会进入资料列表。")
+    for record in inbox_records:
+        with st.container(border=True):
+            st.markdown(f"**{html.escape(record['title'])}**")
+            st.caption(f"{TYPE_NAMES.get(record['type'], record['type'])} · {record['created_at']} · 待分类")
+            if record["type"] == "text":
+                text_preview = record["content"] if len(record["content"]) <= 1600 else record["content"][:1600] + "…"
+                st.write(text_preview)
+                if record.get("source_image"):
+                    source_path = DATA_DIR / record["source_image"]
+                    if source_path.exists():
+                        st.image(str(source_path), width=220, caption="原图")
+            elif record["type"] == "image":
+                path = DATA_DIR / record["content"]
+                if path.exists():
+                    st.image(str(path), width=260)
+                else:
+                    st.warning("图片文件不存在。")
+            elif record["type"] == "video":
+                path = DATA_DIR / record["content"]
+                if path.exists():
+                    st.video(str(path))
+                else:
+                    st.warning("视频文件不存在。")
+            else:
+                path = DATA_DIR / record["content"]
+                if path.exists():
+                    st.download_button(
+                        "⬇ 下载原文件",
+                        data=path.read_bytes(),
+                        file_name=record["title"],
+                        mime="application/octet-stream",
+                        key=f"inbox_download_{record['id']}",
+                    )
+                else:
+                    st.warning("附件文件不存在。")
+            if record.get("summary"):
+                st.caption("说明：" + record["summary"])
+            if label_names:
+                chosen = st.multiselect(
+                    "选择分类标签（可多选）", label_names, key=f"inbox_tags_{record['id']}"
+                )
+                if st.button("确认归类", key=f"inbox_classify_{record['id']}"):
+                    if not chosen:
+                        st.warning("请至少选择一个标签，再确认归类。")
+                    elif classify_record(user_id, record["id"], chosen):
+                        st.session_state.flash = ("success", "已归类：" + record["title"])
+                        st.rerun()
+            else:
+                st.info("还没有标签，请先在「标签管理」里新增，再回来归类。")
+
+
 def show_my_records(user):
     """画出当前登录用户的「我的资料」页。"""
     user_id = user["id"]
@@ -3215,6 +3329,9 @@ def show_my_records(user):
     if st.button("🖼️ 图片转文字：上传截图，提取文字", key="goto_ocr_page", use_container_width=True):
         st.session_state.nav_request = "图片转文字"
         st.rerun()
+    inbox_records = [record for record in list_records(user_id) if record.get("inbox")]
+    show_inbox_records(user_id, inbox_records, label_names)
+    st.divider()
 
     with st.expander("🏷️ 标签管理"):
         show_tag_manager(user_id, labels)
@@ -3384,7 +3501,7 @@ def show_my_records(user):
     keyword = col_search.text_input("搜索", placeholder="输入关键词，搜索标题、正文、标签").strip()
     selected_label = col_filter.selectbox("按标签筛选", ["全部"] + label_names, key=f"filter_{tag_version}")
     tag_filter = None if selected_label == "全部" else selected_label
-    records = search_records(user_id, keyword, tag_filter)
+    records = [record for record in search_records(user_id, keyword, tag_filter) if not record.get("inbox")]
     my_shares = {share["record_id"]: share for share in list_user_shares(user_id, include_hidden=True)}
 
     col_title, col_export, col_json = st.columns([4, 1, 1])
@@ -4128,37 +4245,225 @@ def show_float_pip_button(user_id):
     st.caption("点击会打开一个置顶小窗启动页（新标签）；在启动页点「开启画中画」就会弹出桌面置顶小窗。不要关闭启动页（关闭会同时关掉小窗）；小窗里无需重新登录。不支持画中画的浏览器请用下方页内速记。")
 
 
+def _inbox_title(content, fallback):
+    """为不分类速记生成短标题：取首行，空则用带时间的默认名。"""
+    line = next((part.strip() for part in (content or "").splitlines() if part.strip()), "")
+    if line:
+        return line[:60]
+    return fallback + " " + datetime.now().strftime("%m-%d %H:%M")
+
+
+def _inbox_upload_type(upload):
+    """根据上传的 MIME/扩展名判断记录类型。"""
+    mime = (getattr(upload, "type", "") or "").lower()
+    suffix = Path(getattr(upload, "name", "") or "").suffix.lower()
+    if mime.startswith("image/"):
+        return "image"
+    if mime.startswith("video/") or suffix in (".mp4", ".webm"):
+        return "video"
+    return "file"
+
+
+def _store_inbox_upload(user_id, upload, caption=""):
+    """把上传附件保存到待分类并返回错误（成功为空字符串）。"""
+    if upload is None:
+        return "没有选择文件。"
+    name = Path(getattr(upload, "name", "") or "附件").name or "附件"
+    record_type = _inbox_upload_type(upload)
+    data = upload.getvalue()
+    if not data:
+        return f"「{name}」是空文件，未保存。"
+    if len(data) > 100 * 1024 * 1024:
+        return f"「{name}」超过 100MB，未保存。"
+    if record_type == "video":
+        problem = validate_video_upload(upload)
+        if problem:
+            return f"「{name}」：{problem}"
+        content = copy_video_upload(upload)
+    else:
+        content, _ = copy_upload(upload)
+    add_record(user_id, record_type, content, name[:100], [], (caption or "")[:500], inbox=True)
+    return ""
+
+
+def show_float_capture_form(user_id, prefix):
+    """悬浮速记快速存放：文本和任意附件都直接进待分类，不自动分类。"""
+    st.caption("快速存放：文本、图片、视频或任意文件都直接进「我的资料 → 待分类」，不自动贴标签。")
+    notice_key = f"float_capture_notice_{prefix}"
+    notice = st.session_state.pop(notice_key, None)
+    if notice:
+        st.success(notice)
+    version = st.session_state.get(f"float_capture_version_{prefix}", 0)
+    note = st.text_area("文本 / 说明", key=f"float_text_{prefix}", height=130, placeholder="想到什么，随手写在这里；也可留空只上传文件。")
+    uploads = st.file_uploader(
+        "可选：图片、视频或任意文件（可多选，每个≤100MB）",
+        accept_multiple_files=True,
+        key=f"float_files_{prefix}_{version}",
+    )
+    if st.button("存进待分类", key=f"float_save_{prefix}", use_container_width=True):
+        content = (note or "").strip()
+        uploads = uploads or []
+        if not content and not uploads:
+            st.warning("请先写点文字，或至少选择一个文件。")
+            return
+        saved = 0
+        errors = []
+        if content:
+            add_record(user_id, "text", content, _inbox_title(content, "速记"), [], "", inbox=True)
+            saved += 1
+        for upload in uploads:
+            error = _store_inbox_upload(user_id, upload, content)
+            if error:
+                errors.append(error)
+            else:
+                saved += 1
+        for error in errors[:6]:
+            st.warning(error)
+        if saved:
+            st.session_state[notice_key] = f"已保存 {saved} 条到「我的资料 → 待分类」。"
+            st.session_state[f"float_capture_version_{prefix}"] = version + 1
+            st.rerun()
+
+
+def get_screen_draft(user_id):
+    """读取该用户在云版保存的全屏识别未保存草稿。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        row = conn.execute(
+            "SELECT content FROM screen_ocr_drafts WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    return row[0] if row else ""
+
+
+def save_screen_draft(user_id, content):
+    """保存/更新该用户的全屏识别草稿（不新建资料）。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "INSERT INTO screen_ocr_drafts (user_id, content, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at",
+            (user_id, content, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        conn.commit()
+
+
+def clear_screen_draft(user_id):
+    """丢弃当前用户的全屏识别草稿。"""
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("DELETE FROM screen_ocr_drafts WHERE user_id = ?", (user_id,))
+        conn.commit()
+
+
+def merge_ocr_lines(existing, incoming):
+    """把新识别的行去重追加到草稿，返回（合并后文本、新增行数）。"""
+    lines = [line.strip() for line in (existing or "").splitlines() if line.strip()]
+    seen = set(lines)
+    added = 0
+    for line in (incoming or "").splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if len(line) < 2 or len(line) > 300 or line in seen:
+            continue
+        seen.add(line)
+        lines.append(line)
+        added += 1
+    return "\n".join(lines), added
+
+
+def show_screen_ocr_panel(user):
+    """在 PiP 中开启全屏屏幕 OCR：识别只进草稿，确认后才保存到待分类。"""
+    user_id = user["id"]
+    st.caption("全屏识别：授权共享整个屏幕后自动提取屏幕上的文字。识别结果只写成草稿，点「确认保存到待分类」前不会进入我的资料。")
+    st.warning("请只在你有权摘录的屏幕内容上使用；聊天、密码、验证码、支付等私密画面请先暂停或结束。")
+    notice = st.session_state.pop("screen_ocr_notice", None)
+    if notice:
+        st.success(notice)
+    active = bool(st.session_state.get("screen_capture_active", False))
+    event = screen_ocr_component(
+        key="screen_ocr_component",
+        args={"ack_seq": st.session_state.get("screen_ocr_ack_seq", 0)},
+        default=None,
+    )
+    last_event = st.session_state.get("screen_ocr_last_event", "")
+    if isinstance(event, dict):
+        kind = str(event.get("type") or "")
+        seq = int(event.get("seq") or 0) if str(event.get("seq") or "0").isdigit() else 0
+        event_id = kind + ":" + str(seq)
+        if event_id != last_event:
+            st.session_state.screen_ocr_last_event = event_id
+            if kind == "started":
+                st.session_state.screen_capture_active = True
+                st.rerun()
+            elif kind == "stop":
+                st.session_state.screen_capture_active = False
+                st.rerun()
+            elif kind == "frame":
+                st.session_state.screen_capture_active = True
+                st.session_state.screen_ocr_ack_seq = seq
+                image = str(event.get("image") or "")
+                if image.startswith("data:image/"):
+                    try:
+                        raw = base64.b64decode(image.split(",", 1)[1])
+                        recognized, error = recognize_image(raw)
+                        if error:
+                            st.session_state.screen_ocr_error = error
+                        else:
+                            merged, added = merge_ocr_lines(get_screen_draft(user_id), recognized)
+                            if added:
+                                save_screen_draft(user_id, merged)
+                                st.session_state["screen_ocr_text"] = merged
+                            st.session_state.screen_ocr_added = added
+                    except Exception as exc:
+                        st.session_state.screen_ocr_error = "屏幕帧处理失败：" + _ocr_error_detail(exc)
+                st.rerun()
+    active = bool(st.session_state.get("screen_capture_active", False))
+    if st.session_state.get("screen_ocr_error"):
+        st.error(st.session_state.pop("screen_ocr_error"))
+    draft = get_screen_draft(user_id)
+    if not active and "screen_ocr_text" not in st.session_state and draft:
+        st.session_state["screen_ocr_text"] = draft
+    if active:
+        st.info("正在全屏识别，每几秒自动读一帧；请在上方控制条点「■ 结束识别」查看草稿。")
+        if getattr(st.session_state, "screen_ocr_added", None):
+            st.caption("最近一次新增 " + str(st.session_state.screen_ocr_added) + " 行；累计草稿约 " + str(len(draft)) + " 字。")
+    if draft or "screen_ocr_text" in st.session_state:
+        st.subheader("🔎 全屏识别草稿（未保存）")
+        text = st.text_area("识别内容（结束识别后可修改）", key="screen_ocr_text", height=280, disabled=active)
+        if not active:
+            if st.session_state.get("screen_ocr_text") != draft:
+                save_screen_draft(user_id, st.session_state.get("screen_ocr_text", ""))
+            col_save, col_drop = st.columns(2)
+            if col_save.button("✅ 确认保存到待分类", key="screen_ocr_save", disabled=not (text or "").strip()):
+                content = (text or "").strip()
+                if content:
+                    add_record(user_id, "text", content, _inbox_title(content, "全屏识别"), [], "", inbox=True)
+                    clear_screen_draft(user_id)
+                    st.session_state.pop("screen_ocr_text", None)
+                    st.session_state.pop("screen_capture_active", None)
+                    st.session_state.screen_ocr_notice = "已保存到「我的资料 → 待分类」。"
+                    st.rerun()
+            if col_drop.button("🗑 丢弃草稿", key="screen_ocr_discard"):
+                clear_screen_draft(user_id)
+                st.session_state.pop("screen_ocr_text", None)
+                st.session_state.pop("screen_capture_active", None)
+                st.session_state.screen_ocr_notice = "已丢弃全屏识别草稿。"
+                st.rerun()
+    st.caption("仅桌面 Edge / Chrome 支持屏幕共享；受系统保护的窗口可能黑屏。默认不保存屏幕截图或录屏，只保存识别文字。")
+
+
 def show_token_float_page(user):
-    """画出带短时令牌的极简悬浮速记页：只能向本人资料库新增文本速记。"""
+    """画出带短时令牌的悬浮速记页：快速存放进待分类，以及全屏识别草稿。"""
     st.title("🪟 拾知 · 悬浮速记")
     st.caption(f"已通过悬浮窗短时令牌进入账号「{user['username']}」；此页不能进入云版其它页面。")
-    with st.form("pip_float_form", clear_on_submit=True):
-        note = st.text_area("速记内容", key="pip_float_note", height=190, placeholder="想到什么，随手写在这里。")
-        submitted = st.form_submit_button("存进资料库", use_container_width=True)
-    if submitted:
-        content = note.strip()
-        if not content:
-            st.warning("速记内容不能为空。")
-        else:
-            result = organize(content, user["id"])
-            add_record(user["id"], "text", content, result["title"], result["tags"], result["summary"])
-            st.success("已存进资料库：" + result["title"])
+    tab_quick, tab_screen = st.tabs(["📥 快速存放", "🔎 全屏识别"])
+    with tab_quick:
+        show_float_capture_form(user["id"], "token")
+    with tab_screen:
+        show_screen_ocr_panel(user)
     st.caption("关掉此窗口即可关闭悬浮速记。令牌约 6 小时有效，过期后请回云版重新打开画中画。")
 
 
 def show_quick_float_form(prefix):
-    """同会话悬浮速记表单：直接写当前登录账号资料库，不新开登录页。"""
-    st.caption("同会话悬浮速记：直接写进当前登录账号的资料库，不换网址、不重新登录、不下载本地程序、不需要 API Key。")
-    note = st.text_area("速记内容", key=f"float_text_{prefix}", height=140, placeholder="想到什么，随手写在这里。")
-    if st.button("存进资料库", key=f"float_save_{prefix}", use_container_width=True):
-        content = note.strip()
-        if not content:
-            st.warning("速记内容不能为空。")
-        else:
-            result = organize(content, st.session_state.get("user_id"))
-            add_record(st.session_state.get("user_id"), "text", content, result["title"], result["tags"], result["summary"])
-            st.session_state.flash = ("success", "已存进资料库：" + result["title"])
-            st.rerun()
+    """同会话悬浮速记表单：也直接写入当前登录账号的待分类。"""
+    st.caption("同会话悬浮速记：直接写进当前登录账号的「待分类」，不换网址、不重新登录、不需要 API Key。")
+    show_float_capture_form(st.session_state.get("user_id"), prefix)
 
 
 def show_ocr_page(user):

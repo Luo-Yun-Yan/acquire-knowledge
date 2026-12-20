@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin:0; padding:0; background:#111827; color:#e5e7eb; font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif; }
+  .wrap { padding:10px; border:1px solid #334155; border-radius:12px; background:#151b26; box-sizing:border-box; }
+  .row { display:flex; gap:8px; }
+  button { flex:1; min-height:46px; border:0; border-radius:10px; font-size:16px; font-weight:800; cursor:pointer; }
+  #start { background:#1d4ed8; color:#fff; }
+  #stop { background:#b91c1c; color:#fff; }
+  button[hidden] { display:none; }
+  #status { margin:8px 0 0; color:#b8c4d4; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row">
+    <button id="start" type="button">▶ 开始全屏识别</button>
+    <button id="stop" type="button" hidden>■ 结束识别</button>
+  </div>
+  <p id="status" role="status">点击开始后，在浏览器弹出的窗口选择「整个屏幕」。识别内容只会成为草稿。</p>
+</div>
+<script>
+(function () {
+  var startBtn = document.getElementById("start");
+  var stopBtn = document.getElementById("stop");
+  var statusEl = document.getElementById("status");
+  var stream = null;
+  var video = null;
+  var canvas = null;
+  var timer = null;
+  var seq = 0;
+  var ackSeq = 0;
+  var active = false;
+  var starting = false;
+
+  function send(type, payload) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+  }
+
+  function resize() {
+    send("streamlit:setFrameHeight", { height: Math.ceil(document.body.scrollHeight) + 6 });
+  }
+
+  window.addEventListener("message", function (event) {
+    if (!event.data || event.data.type !== "streamlit:render") return;
+    var args = event.data.args || {};
+    if (typeof args.ack_seq === "number" && args.ack_seq > ackSeq) ackSeq = args.ack_seq;
+  });
+
+  send("streamlit:componentReady", { apiVersion: 1 });
+  resize();
+
+  async function startCapture() {
+    if (active || starting) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      statusEl.textContent = "此浏览器不支持屏幕共享，请用桌面版 Edge / Chrome。";
+      return;
+    }
+    starting = true;
+    statusEl.textContent = "请在浏览器弹窗里选择「整个屏幕」，然后确认共享。";
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 2, displaySurface: "monitor" },
+        audio: false
+      });
+      video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
+      var track = stream.getVideoTracks()[0];
+      if (track) track.addEventListener("ended", function () { stopCapture(); });
+      active = true;
+      startBtn.hidden = true;
+      stopBtn.hidden = false;
+      statusEl.textContent = "正在识别屏幕文字…也可以点浏览器共享栏的「停止共享」退出。";
+      send("streamlit:setComponentValue", { value: { type: "started", seq: 0 }, dataType: "json" });
+      setTimeout(function () { if (active) captureFrame(); }, 500);
+      timer = setInterval(function () {
+        if (active && seq - ackSeq < 1) captureFrame();
+      }, 3500);
+      resize();
+    } catch (err) {
+      starting = false;
+      stream = null;
+      active = false;
+      startBtn.hidden = false;
+      stopBtn.hidden = true;
+      statusEl.textContent = "没有开始识别：" + (err && err.message ? err.message : "取消或浏览器不允许屏幕共享") + "。";
+      resize();
+    }
+  }
+
+  function captureFrame() {
+    if (!active || !video) return;
+    var vw = video.videoWidth || 0;
+    var vh = video.videoHeight || 0;
+    if (!vw || !vh) return;
+    try {
+      if (!canvas) canvas = document.createElement("canvas");
+      var scale = Math.min(1, 1800 / vw);
+      canvas.width = Math.max(1, Math.round(vw * scale));
+      canvas.height = Math.max(1, Math.round(vh * scale));
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      var image = canvas.toDataURL("image/jpeg", 0.76);
+      seq += 1;
+      send("streamlit:setComponentValue", { value: { type: "frame", seq: seq, image: image }, dataType: "json" });
+    } catch (err) {
+      statusEl.textContent = "抓取屏幕帧失败：" + (err && err.message ? err.message : "未知错误") + "。";
+    }
+  }
+
+  function stopCapture() {
+    if (!active && !stream && !timer) return;
+    active = false;
+    starting = false;
+    if (timer) { clearInterval(timer); timer = null; }
+    if (stream) {
+      stream.getTracks().forEach(function (track) { try { track.stop(); } catch (err) {} });
+      stream = null;
+    }
+    if (video) { try { video.srcObject = null; } catch (err) {} video = null; }
+    startBtn.hidden = false;
+    stopBtn.hidden = true;
+    statusEl.textContent = "识别已结束。下方是未保存草稿，确认前不会进入我的资料。";
+    send("streamlit:setComponentValue", { value: { type: "stop", seq: seq }, dataType: "json" });
+    resize();
+  }
+
+  startBtn.addEventListener("click", startCapture);
+  stopBtn.addEventListener("click", stopCapture);
+  window.addEventListener("pagehide", function () {
+    if (timer) clearInterval(timer);
+    if (stream) stream.getTracks().forEach(function (track) { try { track.stop(); } catch (err) {} });
+  });
+})();
+</script>
+</body>
+</html>
