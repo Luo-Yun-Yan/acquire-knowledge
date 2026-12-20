@@ -152,23 +152,80 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public String getFlavor() { return BuildConfig.FLAVOR; }
+
+        @JavascriptInterface
+        public int getVersionCode() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
+            catch (Exception exc) { return 0; }
+        }
+
+        @JavascriptInterface
+        public String getVersionName() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (Exception exc) { return ""; }
+        }
     }
 
     private void injectAssistUi() {
-        String js = "(function(){"
-                + "if(document.getElementById('shizhi-native-tools'))return;"
-                + "var box=document.createElement('div');box.id='shizhi-native-tools';"
-                + "box.style.cssText='position:fixed;right:12px;bottom:88px;z-index:2147483647;display:flex;flex-direction:column;gap:8px';"
-                + "function add(label,fn){var b=document.createElement('button');b.textContent=label;"
-                + "b.style.cssText='padding:10px 12px;border-radius:10px;border:1px solid #60a5fa;background:#17233d;color:#e5efff;font-weight:700';"
-                + "b.onclick=fn;box.appendChild(b);}"
-                + "add('🪟 原生悬浮窗',function(){ShizhiNative.requestOverlay();});"
-                + "add('📝 悬浮记录',function(){ShizhiNative.openNotes();});"
-                + "document.body.appendChild(box);"
-                + "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a');"
-                + "if(!a||!a.href)return;if(/\\.apk($|\\?)/i.test(a.href)){e.preventDefault();e.stopPropagation();ShizhiNative.downloadApk(a.href);}"
-                + "if(a.href.indexOf('float=1')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.requestOverlay();}},true);"
-                + "})();";
+        String js = """
+                (function(){
+                  if(document.getElementById('shizhi-native-tools'))return;
+                  var flavor=ShizhiNative.getFlavor();
+                  var current=ShizhiNative.getVersionCode();
+                  var own=flavor==='device'?'shizhi-device.apk':'shizhi-cloud.apk';
+                  var other=flavor==='device'?'shizhi-cloud.apk':'shizhi-device.apk';
+                  function message(text){
+                    var old=document.getElementById('shizhi-native-msg');
+                    if(old)old.remove();
+                    var m=document.createElement('div');m.id='shizhi-native-msg';m.textContent=text;
+                    m.style.cssText='position:fixed;left:12px;right:12px;top:62px;z-index:2147483647;padding:10px 14px;border-radius:10px;background:#17233d;color:#e5efff;font-size:14px;font-weight:700;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+                    document.body.appendChild(m);setTimeout(function(){if(m.parentNode)m.remove();},5000);
+                  }
+                  function relabel(){
+                    var links=document.querySelectorAll('a[href*=".apk"]');
+                    for(var i=0;i<links.length;i++){
+                      var a=links[i],h=a.href||'';
+                      if(h.indexOf(own)>=0){a.textContent=flavor==='device'?'⬆ 更新设备版 APK（离线）':'⬆ 更新云版 APK（可填服务器）';}
+                      else if(h.indexOf(other)>=0){a.textContent=flavor==='device'?'下载云版 APK（可填服务器）':'下载设备版 APK（离线）';}
+                    }
+                  }
+                  function showUpdate(info){
+                    if(document.getElementById('shizhi-update-bar'))return;
+                    var bar=document.createElement('div');bar.id='shizhi-update-bar';
+                    bar.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;padding:10px 12px;border-radius:12px;background:#0b5d3b;color:#fff;font-size:14px;font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+                    var text=document.createElement('span');text.textContent='发现新版本 '+info.versionName+'（当前 '+ShizhiNative.getVersionName()+'）';
+                    var btn=document.createElement('button');btn.textContent='更新'+(flavor==='device'?'设备版':'云版');btn.style.cssText='padding:8px 12px;border-radius:8px;border:0;background:#fff;color:#064e3b;font-weight:800';
+                    btn.onclick=function(){var item=info[flavor];if(item&&item.url)ShizhiNative.downloadApk(item.url);};
+                    var close=document.createElement('button');close.textContent='关闭';close.style.cssText='padding:6px 10px;border-radius:8px;border:1px solid #fff;background:transparent;color:#fff';
+                    close.onclick=function(){bar.remove();};
+                    bar.appendChild(text);bar.appendChild(btn);bar.appendChild(close);document.body.appendChild(bar);
+                  }
+                  function checkUpdate(manual){
+                    fetch('https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/latest.json?ts='+Date.now(),{cache:'no-store'})
+                      .then(function(r){if(!r.ok)throw new Error('http');return r.json();})
+                      .then(function(info){
+                        if(info.versionCode>current)showUpdate(info);
+                        else if(manual)message('检查完成：当前 v'+ShizhiNative.getVersionName()+'，已是最新版本。');
+                      }).catch(function(){if(manual)message('检查更新失败，请检查网络后重试。');});
+                  }
+                  var box=document.createElement('div');box.id='shizhi-native-tools';
+                  box.style.cssText='position:fixed;right:12px;bottom:88px;z-index:2147483647;display:flex;flex-direction:column;gap:8px';
+                  function add(label,fn){var b=document.createElement('button');b.textContent=label;b.style.cssText='padding:10px 12px;border-radius:10px;border:1px solid #60a5fa;background:#17233d;color:#e5efff;font-weight:700';b.onclick=fn;box.appendChild(b);}
+                  add('🪟 原生悬浮窗',function(){ShizhiNative.requestOverlay();});
+                  add('📝 悬浮记录',function(){ShizhiNative.openNotes();});
+                  add('🔄 检查更新',function(){checkUpdate(true);});
+                  document.body.appendChild(box);
+                  relabel();setInterval(relabel,1200);setTimeout(function(){checkUpdate(false);},1500);
+                  document.addEventListener('click',function(e){
+                    var a=e.target.closest&&e.target.closest('a');if(!a||!a.href)return;
+                    if(a.href.indexOf('.apk')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.downloadApk(a.href);}
+                    if(a.href.indexOf('float=1')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.requestOverlay();}
+                  },true);
+                })();
+                """;
         webView.evaluateJavascript(js, null);
     }
 
