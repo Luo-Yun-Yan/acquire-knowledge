@@ -1,6 +1,6 @@
 # 拾知
 
-> **版权声明（All Rights Reserved）**：本仓库源码、文档、界面和图片是作者作品，不是开源许可项目。未经书面许可，不得复制、传播、再发布或商用。比赛评审只在赛事规则范围内查看、运行和评审。详见 [LICENSE](LICENSE) 与 [COPYRIGHT.md](COPYRIGHT.md)。
+> **版权声明（All Rights Reserved）**：本仓库源码、文档、界面和图片是王智伟（GitHub：Luo-Yun-Yan）的作品，不是开源许可项目。未经书面许可，不得复制、传播、再发布或商用。比赛评审只在赛事规则范围内查看、运行和评审。详见 [LICENSE](LICENSE)、[COPYRIGHT.md](COPYRIGHT.md) 与 [版权维权指南.md](版权维权指南.md)。
 
 拾知现在有云端版与设备版两份正式入口；云端版另有可长期保存的自托管部署方案：
 
