@@ -10,7 +10,9 @@ import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -34,6 +36,8 @@ public class FloatingWindowService extends Service {
     private View rootView;
     private WindowManager.LayoutParams lp;
     private int mode = 0;
+    private Handler liveHandler;
+    private Runnable liveUpdater;
 
     @Override
     public void onCreate() {
@@ -101,8 +105,9 @@ public class FloatingWindowService extends Service {
     }
 
     private void setMode(int next) {
+        stopLiveUpdates();
         mode = next;
-        controlsExpanded = next != 0;
+        controlsExpanded = next == 2;
         if (rootView != null) {
             try { windowManager.removeView(rootView); } catch (Exception ignored) {}
             rootView = null;
@@ -110,11 +115,14 @@ public class FloatingWindowService extends Service {
         if (next == 0) rootView = buildBubble();
         else if (next == 1) rootView = buildSmall();
         else rootView = buildFull();
+        int windowFlags = next == 0 ? WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE : WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        // 让系统在屏幕摘录里把悬浮窗自身区域变黑，避免 OCR 读到自己。
+        windowFlags |= WindowManager.LayoutParams.FLAG_SECURE;
         lp = new WindowManager.LayoutParams(
                 next == 2 ? WindowManager.LayoutParams.MATCH_PARENT : (next == 1 ? dp(320) : dp(54)),
                 next == 2 ? WindowManager.LayoutParams.MATCH_PARENT : WindowManager.LayoutParams.WRAP_CONTENT,
                 Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
-                next == 0 ? WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE : WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                windowFlags,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = next == 2 ? 0 : dp(18);
@@ -125,6 +133,35 @@ public class FloatingWindowService extends Service {
             Toast.makeText(this, "无法显示悬浮窗：" + exc.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             stopSelf();
         }
+    }
+
+    private TextView liveTranscriptView(int maxLines, int textSize) {
+        TextView live = new TextView(this);
+        live.setTextColor(0xFFD6E4F7);
+        live.setTextSize(textSize);
+        live.setPadding(dp(8), dp(8), dp(8), dp(8));
+        live.setBackground(roundBg(0xFF0B1220, 0xFF334155));
+        live.setMaxLines(maxLines);
+        live.setVerticalScrollBarEnabled(true);
+        live.setText(ScreenCaptureService.livePreviewText());
+        return live;
+    }
+
+    private void startLiveUpdates(TextView live) {
+        if (liveHandler == null) liveHandler = new Handler(Looper.getMainLooper());
+        liveUpdater = new Runnable() {
+            @Override public void run() {
+                if (mode == 0) return;
+                live.setText(ScreenCaptureService.livePreviewText());
+                liveHandler.postDelayed(this, 700);
+            }
+        };
+        liveHandler.postDelayed(liveUpdater, 700);
+    }
+
+    private void stopLiveUpdates() {
+        if (liveHandler != null && liveUpdater != null) liveHandler.removeCallbacks(liveUpdater);
+        liveUpdater = null;
     }
 
     private View buildBubble() {
@@ -182,9 +219,12 @@ public class FloatingWindowService extends Service {
         makeDraggable(title);
         box.addView(header);
         TextView hint = new TextView(this);
-        hint.setText("点放大进入全屏，可开始/结束屏幕文字摘录；也可在这里手动速记。");
+        hint.setText("这里实时显示最近识别的文字；点放大进入全屏后可开始/结束（全屏时会暂停识别）。也可手动速记。");
         hint.setTextColor(0xFFB8C4D4); hint.setTextSize(12); hint.setPadding(0, 0, 0, dp(6));
         box.addView(hint);
+        TextView smallLive = liveTranscriptView(6, 12);
+        box.addView(smallLive);
+        startLiveUpdates(smallLive);
         EditText editor = new EditText(this);
         editor.setHint("手动速记…"); editor.setMinLines(2); editor.setTextColor(0xFFF5F7FA); editor.setHintTextColor(0xFF94A3B8);
         editor.setBackgroundColor(0xFF0F1115); editor.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -218,9 +258,12 @@ public class FloatingWindowService extends Service {
         privacy.setTextColor(0xFFFACC15); privacy.setTextSize(15); privacy.setPadding(0, 0, 0, dp(14));
         box.addView(privacy);
         TextView state = new TextView(this);
-        state.setText("全屏控制：开始前需在系统弹窗中同意屏幕捕获。开始后会自动缩成小球，点小球可再回来。");
+        state.setText("全屏控制：开始前需在系统弹窗中同意屏幕捕获。开始后会自动缩成小球；点小球打开小窗可边识别边看实时摘录（全屏时会暂停识别）。");
         state.setTextColor(0xFFB8C4D4); state.setTextSize(14); state.setPadding(0, 0, 0, dp(16));
         box.addView(state);
+        TextView fullLive = liveTranscriptView(12, 14);
+        box.addView(fullLive);
+        startLiveUpdates(fullLive);
         LinearLayout core = new LinearLayout(this); core.setOrientation(LinearLayout.HORIZONTAL);
         Button start = button("▶ 开始", 0xFF15803D, 0xFFFFFFFF); start.setTextSize(20); start.setPadding(dp(16), dp(18), dp(16), dp(18));
         Button stop = button("■ 结束", 0xFFB91C1C, 0xFFFFFFFF); stop.setTextSize(20); stop.setPadding(dp(16), dp(18), dp(16), dp(18));
@@ -274,6 +317,7 @@ public class FloatingWindowService extends Service {
 
     @Override
     public void onDestroy() {
+        stopLiveUpdates();
         stopCapture();
         if (rootView != null && windowManager != null) {
             try { windowManager.removeView(rootView); } catch (Exception ignored) {}

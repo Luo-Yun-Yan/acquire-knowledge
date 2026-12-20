@@ -65,9 +65,9 @@ jobs:
       - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v5
-          name: "拾知 Android APK v5.0.0"
-          body: "v5.0.0：云版登录页 APK 改由 Streamlit 直接下发；设备版入口增加同页备用链接；Android 端适配下载按钮走原生安装器。"
+          tag_name: android-v6
+          name: "拾知 Android APK v6.0.0"
+          body: "v6.0.0：安卓悬浮窗全屏摘录新增实时摘录（最近文字+时间）；小窗打开时继续识别；APK 约13MB。"
           files: |
             dist/shizhi-device.apk
             dist/shizhi-cloud.apk
@@ -84,10 +84,10 @@ jobs:
           h2 = hashlib.sha256((base / "shizhi-cloud.apk").read_bytes()).hexdigest()
           (base / "SHA256SUMS.txt").write_text(h1 + "  shizhi-device.apk\n" + h2 + "  shizhi-cloud.apk\n", encoding="ascii")
           info = {
-              "versionCode": 5,
-              "versionName": "5.0.0",
+              "versionCode": 6,
+              "versionName": "6.0.0",
               "releasedAt": "2026-12-20",
-              "notes": "安装包精简：去掉手机用不到的 x86/x86_64 模拟器原生库，并压缩 native 库；其余功能不变。",
+              "notes": "v6.0.0：安卓悬浮窗全屏摘录新增实时摘录（最近6条+更新时间，全屏控制显示最近文字）；小窗打开时继续识别，全屏控制时暂停；APK约13MB。",
               "device": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk", "sha256": h1},
               "cloud": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk", "sha256": h2},
           }

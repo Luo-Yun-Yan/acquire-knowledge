@@ -30,7 +30,10 @@ import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 import java.nio.ByteBuffer;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 
 /** 屏幕文字摘录：MediaProjection 截帧 + 本地 ML Kit 中文 OCR（不保存视频/图片）。 */
 public class ScreenCaptureService extends Service {
@@ -46,6 +49,31 @@ public class ScreenCaptureService extends Service {
     private boolean ocrBusy = false;
     private long lastOcrAt = 0;
     private final LinkedHashSet<String> collected = new LinkedHashSet<>();
+    private static final Object LIVE_LOCK = new Object();
+    private static final LinkedHashSet<String> liveRecent = new LinkedHashSet<>();
+    private static String liveUpdatedAt = "";
+
+    /** 悬浮窗实时摘录区显示的最近识别文字与更新时间。 */
+    public static String livePreviewText() {
+        synchronized (LIVE_LOCK) {
+            if (liveUpdatedAt.isEmpty()) return "实时摘录：还没有识别到文字。开始屏幕识别后这里会自动更新。";
+            StringBuilder out = new StringBuilder();
+            out.append("实时摘录 · ").append(liveUpdatedAt).append(" 更新（最近 ").append(liveRecent.size()).append(" 条）\n");
+            int skip = Math.max(0, liveRecent.size() - 6);
+            int index = 0;
+            for (String line : liveRecent) {
+                if (index++ >= skip) out.append("· ").append(line).append("\n");
+            }
+            return out.toString().trim();
+        }
+    }
+
+    private static void resetLivePreview() {
+        synchronized (LIVE_LOCK) {
+            liveRecent.clear();
+            liveUpdatedAt = "";
+        }
+    }
 
     public static void start(Context context, int resultCode, Intent data) {
         Intent intent = new Intent(context, ScreenCaptureService.class)
@@ -74,6 +102,7 @@ public class ScreenCaptureService extends Service {
         MediaProjectionManager manager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         projection = manager.getMediaProjection(resultCode, resultData);
         if (projection == null) { stopSelf(); return START_NOT_STICKY; }
+        resetLivePreview();
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() { stopSelf(); }
         }, null);
@@ -148,10 +177,27 @@ public class ScreenCaptureService extends Service {
     }
 
     private void collect(Text result) {
+        LinkedHashSet<String> fresh = new LinkedHashSet<>();
         for (Text.TextBlock block : result.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 String text = line.getText().replaceAll("\\s+", " ").trim();
-                if (text.length() >= 3 && text.length() <= 200) collected.add(text);
+                if (text.length() >= 3 && text.length() <= 200) {
+                    collected.add(text);
+                    fresh.add(text);
+                }
+            }
+        }
+        if (!fresh.isEmpty()) {
+            synchronized (LIVE_LOCK) {
+                for (String text : fresh) {
+                    liveRecent.remove(text);
+                    liveRecent.add(text);
+                }
+                while (liveRecent.size() > 12) {
+                    String oldest = liveRecent.iterator().next();
+                    liveRecent.remove(oldest);
+                }
+                liveUpdatedAt = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
             }
         }
         if (collected.size() >= 80) flushCollected();

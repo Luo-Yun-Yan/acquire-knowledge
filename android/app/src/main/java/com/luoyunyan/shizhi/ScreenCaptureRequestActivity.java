@@ -28,7 +28,7 @@ public class ScreenCaptureRequestActivity extends Activity {
         if (requestCode == REQUEST_CAPTURE) {
             if (resultCode == RESULT_OK && data != null) {
                 ScreenCaptureService.start(this, resultCode, data);
-                Toast.makeText(this, "已开始屏幕文字摘录，点悬浮球可查看控制。", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "已开始屏幕文字摘录，点悬浮球打开小窗可看实时摘录。", Toast.LENGTH_LONG).show();
             } else {
                 Toast.makeText(this, "未授权屏幕捕获，已取消摘录。", Toast.LENGTH_LONG).show();
             }
