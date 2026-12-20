@@ -11,6 +11,10 @@ android {
         targetSdk 34
         versionCode 5
         versionName "5.0.0"
+        // 只保留真实安卓手机的 ABI；去掉 x86/x86_64 模拟器原生库（MLKit 每份约 11MB）。
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
     flavorDimensions "edition"
     productFlavors {
@@ -40,6 +44,12 @@ android {
         release {
             minifyEnabled false
             signingConfig System.getenv("SHIZHI_KEYSTORE_FILE") != null ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    // 压缩 APK 内的 native 库，换取更小下载体积；手机会在安装时解压。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
     buildFeatures { buildConfig true }

@@ -87,7 +87,7 @@ jobs:
               "versionCode": 5,
               "versionName": "5.0.0",
               "releasedAt": "2026-12-20",
-              "notes": "登录页APK改由云版直接下发（手机浏览器点击即可下载）；设备版入口增加同页备用链接；Android端下载按钮原生安装。已含三态屏幕摘录悬浮球与黄色更新公告。",
+              "notes": "安装包精简：去掉手机用不到的 x86/x86_64 模拟器原生库，并压缩 native 库；其余功能不变。",
               "device": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk", "sha256": h1},
               "cloud": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk", "sha256": h2},
           }
