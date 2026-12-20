@@ -75,6 +75,7 @@
       var track = stream.getVideoTracks()[0];
       if (track) track.addEventListener("ended", function () { stopCapture(); });
       active = true;
+      starting = false;
       startBtn.hidden = true;
       stopBtn.hidden = false;
       statusEl.textContent = "正在识别屏幕文字…也可以点浏览器共享栏的「停止共享」退出。";

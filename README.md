@@ -168,6 +168,10 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 - 云版「功能运行 → 悬浮窗」可打开 Document Picture-in-Picture 画中画置顶小窗（桌面 Edge/Chrome 支持）。
 - 启动页是同源静态页：Streamlit Cloud 上是 `/~/+/app/static/float-pip.html`，自托管是 `/app/static/float-pip.html`（app.py 自动按 `*.streamlit.app` 加前缀）；依赖 `.streamlit/config.toml` 中 `server.enableStaticServing = true`；PiP 窗口内加载带短时令牌的同源速记页。
-- 小窗通过 6 小时短时令牌进入极简速记页，不用重新登录；令牌只允许给本人新增文本资料，不能访问侧栏/设置/分享等其它页面。
+- 小窗通过 6 小时短时令牌进入极简速记页，不用重新登录；令牌只允许给本人新增待分类资料与全屏识别草稿，不能访问侧栏/设置/分享等其它页面。
+- 「快速存放」可写文本、上传图片/视频/任意文件（可多选，每个≤100MB）；全部直接进入「我的资料 → 待分类」，不自动贴标签；在我的资料里选标签并确认归类后才进入正式列表。
+- 「全屏识别」是桌面 Edge/Chrome 的屏幕共享 OCR：授权共享整个屏幕 → 每约 3.5 秒抓帧 → RapidOCR 识别 → 只显示/保存为未确认草稿；点「■ 结束识别」或浏览器停止共享即停止，点「确认保存到待分类」才创建资料，否则可丢弃。默认不保存截图/录屏，只保存文字。
+- PiP 窗口里若原生文件选择器打不开，可用小窗内的「在普通标签页打开上传」入口，用同一短时令牌在普通标签页上传文件。
+- Streamlit Cloud 需要 `packages.txt`（libgl1、libglib2.0-0t64、libgomp1）供 OpenCV/RapidOCR 使用；自托管 Dockerfile 已包含相应系统库。
 - 浏览器不支持画中画时，会提示并使用「备用：页面内速记窗」（同会话、保存到账号）。
 - 手机端继续用 Android 原生悬浮球/小窗/全屏；不依赖电脑画中画。

@@ -4322,6 +4322,7 @@ def show_float_capture_form(user_id, prefix):
         if saved:
             st.session_state[notice_key] = f"已保存 {saved} 条到「我的资料 → 待分类」。"
             st.session_state[f"float_capture_version_{prefix}"] = version + 1
+            st.session_state.pop(f"float_text_{prefix}", None)
             st.rerun()
 
 
@@ -4457,6 +4458,13 @@ def show_token_float_page(user):
         show_float_capture_form(user["id"], "token")
     with tab_screen:
         show_screen_ocr_panel(user)
+    raw_token = st.query_params.get("token", "")
+    if isinstance(raw_token, list):
+        raw_token = raw_token[0] if raw_token else ""
+    if raw_token:
+        normal_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/") + "/?float=1&token=" + quote(str(raw_token), safe="")
+        st.caption("小窗里点 Upload 若没有弹出文件选择器，可点下方在普通标签页打开同一个速记页（仍是同一账号）。")
+        st.link_button("📎 在普通标签页打开上传", normal_url, use_container_width=True)
     st.caption("关掉此窗口即可关闭悬浮速记。令牌约 6 小时有效，过期后请回云版重新打开画中画。")
 
 
