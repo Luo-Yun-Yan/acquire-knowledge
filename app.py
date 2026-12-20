@@ -3141,7 +3141,7 @@ def write_remember_cookie(token):
 def restore_remember_from_local_storage_script():
     """未登录且没有 remember 参数时，用同源脚本把 localStorage token 带进 URL 重进。"""
     script = ("<script>try{var t=localStorage.getItem('shizhi_remember');"
-              "if(t){var u=new URL(window.top.location.href);u.searchParams.set('remember',t);window.top.location.href=u.href;}}catch(e){}</script>")
+              "if(t){var u=new URL(window.parent.location.href);u.searchParams.set('remember',t);window.parent.location.href=u.href;}}catch(e){}</script>")
     st.iframe(script, height=1)
 
 
