@@ -4100,8 +4100,9 @@ def show_float_pip_button(user_id):
     """画出画中画悬浮窗入口：顶层启动页 + 短时令牌极简速记页。"""
     base_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/")
     token = issue_float_token(user_id)
+    cloud_static_prefix = "/~/+" if (urlparse(base_url).hostname or "").endswith(".streamlit.app") else ""
     launcher_url = (
-        base_url + "/app/static/float-pip.html?server="
+        base_url + cloud_static_prefix + "/app/static/float-pip.html?server="
         + quote(base_url, safe="") + "&token=" + quote(token, safe="")
     )
     st.link_button("🪟 打开画中画悬浮窗", launcher_url, use_container_width=True)
