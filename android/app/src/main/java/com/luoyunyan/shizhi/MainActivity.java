@@ -193,15 +193,19 @@ public class MainActivity extends Activity {
                     }
                   }
                   function showUpdate(info){
-                    if(document.getElementById('shizhi-update-bar'))return;
-                    var bar=document.createElement('div');bar.id='shizhi-update-bar';
-                    bar.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:2147483647;padding:10px 12px;border-radius:12px;background:#0b5d3b;color:#fff;font-size:14px;font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 18px rgba(0,0,0,.4)';
-                    var text=document.createElement('span');text.textContent='发现新版本 '+info.versionName+'（当前 '+ShizhiNative.getVersionName()+'）';
-                    var btn=document.createElement('button');btn.textContent='更新'+(flavor==='device'?'设备版':'云版');btn.style.cssText='padding:8px 12px;border-radius:8px;border:0;background:#fff;color:#064e3b;font-weight:800';
+                    if(document.getElementById('shizhi-update-announcement'))return;
+                    var slot=document.getElementById('shizhi-update-announcement-slot');
+                    if(!slot){slot=document.createElement('div');slot.id='shizhi-update-announcement-slot';slot.style.cssText='position:sticky;top:0;left:0;right:0;z-index:2147483647;width:100%;';document.body.insertBefore(slot,document.body.firstChild);}
+                    var bar=document.createElement('section');bar.id='shizhi-update-announcement';
+                    bar.style.cssText='width:100%;box-sizing:border-box;padding:14px 16px;background:#facc15;color:#2b2100;border-bottom:3px solid #a16207;font-size:14px;line-height:1.6;box-shadow:0 4px 16px rgba(0,0,0,.35);';
+                    var title=document.createElement('div');title.textContent='📢 更新公告 · v'+info.versionName+' 已发布（当前 v'+ShizhiNative.getVersionName()+'）';title.style.cssText='font-size:16px;font-weight:900;margin-bottom:4px;';
+                    var note=document.createElement('div');note.textContent=info.notes||'发现新版本，请更新。';note.style.cssText='margin-bottom:8px;';
+                    var row=document.createElement('div');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;';
+                    var btn=document.createElement('button');btn.textContent='⬆ 更新'+(flavor==='device'?'设备版':'云版')+' APK';btn.style.cssText='padding:8px 12px;border-radius:8px;border:1px solid #713f12;background:#713f12;color:#fff;font-weight:800;';
                     btn.onclick=function(){var item=info[flavor];if(item&&item.url)ShizhiNative.downloadApk(item.url);};
-                    var close=document.createElement('button');close.textContent='关闭';close.style.cssText='padding:6px 10px;border-radius:8px;border:1px solid #fff;background:transparent;color:#fff';
-                    close.onclick=function(){bar.remove();};
-                    bar.appendChild(text);bar.appendChild(btn);bar.appendChild(close);document.body.appendChild(bar);
+                    var close=document.createElement('button');close.textContent='关闭公告';close.style.cssText='padding:6px 10px;border-radius:8px;border:1px solid #713f12;background:transparent;color:#2b2100;font-weight:700;';
+                    close.onclick=function(){slot.remove();};
+                    row.appendChild(btn);row.appendChild(close);bar.appendChild(title);bar.appendChild(note);bar.appendChild(row);slot.appendChild(bar);
                   }
                   function checkUpdate(manual){
                     fetch('https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/latest.json?ts='+Date.now(),{cache:'no-store'})
