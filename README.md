@@ -36,12 +36,12 @@
 | **设备版 APK（离线）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk> | Android，内置设备版页面，数据在手机本地 IndexedDB，不需要服务器或 API |
 | **云版 APK（可填服务器）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk> | Android，首次启动显示「云端服务器地址」填写；默认公共云版，也可填自己的自托管地址 |
 
-- 两个应用 ID 不同，可同时安装；**固定测试签名 v3.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
+- 两个应用 ID 不同，可同时安装；**固定测试签名 v5.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
 - 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
 - 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
-- 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：悬浮窗改为当前登录会话内的悬浮速记浮层，不用重新登录。
+- 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：云版悬浮窗改为 Document Picture-in-Picture 置顶小窗，含快速存放和全屏识别草稿，短时令牌免重新登录。
 
-云版「功能运行」有「1. 🪟 悬浮窗」同会话速记浮层；Android APK 内是 Java 原生 `SYSTEM_ALERT_WINDOW` 悬浮窗（Android 14 `specialUse` 前台服务），不需 Python，并带应用内「悬浮笔记」列表。电脑端不再提供被系统阻止的 Windows 下载脚本。「我的资料」支持 JSON 备份导出/导入。
+云版「功能运行」有「1. 🪟 悬浮窗」置顶 PiP 小窗（快速存放文本/图片/文件/视频 + 全屏识别草稿）；Android APK 内是 Java 原生 `SYSTEM_ALERT_WINDOW` 悬浮窗（Android 14 `specialUse` 前台服务），不需 Python，并带应用内「悬浮笔记」列表。电脑端不再提供被系统阻止的 Windows 下载脚本。「我的资料」支持待分类区块和 JSON 备份导出/导入。
 
 ## 设备版（本地离线 PWA）
 
@@ -51,7 +51,7 @@
 - 图片、文件、视频以 Blob 存 **当前浏览器 IndexedDB**；显示/下载用临时 `URL.createObjectURL`。
 - **导出 JSON / 导入 JSON 备份**：导出包含四类型及附件 base64，换设备时导入即可恢复；清缓存、清站点数据、换浏览器都会丢，要自己备份。
 - 可选 AI：设置里可选 DeepSeek 或「OpenAI 兼容接口」，填 API Base URL、模型名和 API Key（DeepSeek 默认 `https://api.deepseek.com`、`deepseek-flash`）。点「AI 整理」时从浏览器直接请求该接口的 `/chat/completions`，要求只返回 JSON `{title, summary, tags}`；没有 Key、失败或格式不对退回本地关键词规则。Key/地址/模型只存 `localStorage`，输入是密码框，保存后清空、不回显、不写入导出 JSON。不配置 Key 就完全离线。
-- 可安装成 PWA：Chrome/Edge 浏览器菜单 →「安装应用」或「添加到主屏幕」；`manifest.webmanifest` + `sw.js` 缓存公开壳资源，网络优先、断网用缓存。页面页脚显示当前网址、直接打开云端版的链接和自托管部署链接。**不提供假的 APK 下载**；如果以后要做安卓安装包，只是用 Capacitor 包同一个设备版页面，不另建数据源。
+- 可安装成 PWA：Chrome/Edge 浏览器菜单 →「安装应用」或「添加到主屏幕」；`manifest.webmanifest` + `sw.js` 缓存公开壳资源，网络优先、断网用缓存。页面页脚显示当前网址、直接打开云端版的链接和自托管部署链接。Android 安装包见上方下载表：设备版 APK 内嵌同一个设备版页面，云版 APK 是连接云版的 WebView 壳。
 - 没有账号、多人分享、评论点赞等云端功能；其中每份数据只属于当前设备。
 
 ### 设备版主题
@@ -120,13 +120,13 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 - `SHIZHI_DATA_DIR` **必填**，而且不能位于代码目录内或它的子目录：否则应用会在启动页显示配置错误并拒绝初始化。这样确保不会把账号、数据库或上传写回代码 checkout。
 - 手动部署请给 `/srv/shizhi-data` 持久化存储并自行备份；它属于部署者的服务器，不是作者电脑。
-- `SHIZHI_DATA_DIR` 里生成：`data.db`、`data/files/`、`data/avatars/`、`data/videos/`、`data/share_uploads/`、`modules.json`（OCR 开关）。
+- `SHIZHI_DATA_DIR` 里生成：`data.db`、`data/files/`、`data/avatars/`、`data/videos/`、`data/share_uploads/`、全屏识别草稿表和 AI 渠道配置（数据库内，无独立 modules.json 开关）。
 - `.streamlit/config.toml` 只含服务器运行配置，无密钥；API Key 等敏感信息保存在部署者自己数据库的用户渠道里，不放出仓库。
 
 ### 云版功能概览
 
-- 账号注册/登录/退出；管理员；多用户隔离；头像上传。
-- 资料库：文本、图片、文件、视频（视频 mp4/webm ≤100MB 存 `data/videos/`），标签管理、规则整理、多 API 渠道 AI 整理（Key 只存服务器 DB，密码框不回显）、OCR（optional `rapidocr_onnxruntime`，模块开关）、翻译、链接总结、动态思维导图导出。
+- 账号注册/登录/退出；管理员；多用户隔离；头像上传。 登录默认勾选「在这台设备上自动登录（30 天）」，使用随机 token（库中只存 SHA-256 哈希）+ cookie，不保存明文账号密码；退出时撤销并清除。
+- 资料库：文本、图片、文件、视频（视频 mp4/webm ≤100MB 存 `data/videos/`），标签管理、规则整理、多 API 渠道 AI 整理（Key 只存服务器 DB，密码框不回显）、OCR（RapidOCR，默认开启；统一入口为「功能运行 → 2. 图片转文字」）、翻译、链接总结、动态思维导图导出。
 - 「设置 → 模型与 API」：每账号多个 DeepSeek / OpenAI 兼容渠道、新增/编辑/删除/设为当前/测试连接；无 Key 或失败回退规则/原文并提示。
 - **分享区**：统一一份「📤 上传分享（文本 / 图片 / 文件 / 视频）」表单：标题必填 ≤60 字；文本必填正文；图片 png/jpg/jpeg/gif/webp/bmp ≤10MB；文件任意类型 ≤50MB；视频 mp4/webm ≤100MB；可填正文说明和标签。提交先显示确认框（确认前不写库/不落盘），确认后写 `shares.type/content/file_path`，上传附件保存在 `data/share_uploads/`。列表按类型用 `st.write` / `st.image` / `st.download_button` / `st.video`。
 - 分享的作者可以隐藏/取消隐藏、取消分享；点赞、收藏、关注作者、评论、转发链接、浏览数、总热度/类热度/最新排序对四类型都生效。热度 = 浏览 + 点赞×2 + 收藏×3 + 评论×2；作者取消分享会清理评论、点赞、收藏和附件。
@@ -143,7 +143,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 - 不再有本机 Streamlit 版、Windows 局域网「手机访问.bat」、桌面置顶悬浮窗 exe；这些旧入口依赖作者电脑，已移除。公开云版统一使用 `https://shizhi-cloud.streamlit.app`（云端容器），长期版由用户自托管。
 - 仓库不包含也不接受 `data.db`、`data/`、`.backup/`、`.tmp/`、`.venv/`、日志、exe、API Key/secret；`.gitignore` 已排除这些。运行数据只来自 `SHIZHI_DATA_DIR`，请勿传回仓库或开发者。
-- 设备版与自托管云版都是开放源码，自托管安全（HTTPS、强密码、服务器补丁、备份、访问控制）由使用者自己负责。
+- 设备版与自托管云版源码公开（仓库目前未附 LICENSE 许可证文件；转载/商用前请先与作者确认）；自托管安全（HTTPS、强密码、服务器补丁、备份、访问控制）由使用者自己负责。
 
 ## 文件入口
 
@@ -171,6 +171,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 - 小窗通过 6 小时短时令牌进入极简速记页，不用重新登录；令牌只允许给本人新增待分类资料与全屏识别草稿，不能访问侧栏/设置/分享等其它页面。
 - 「快速存放」可写文本、上传图片/视频/任意文件（可多选，每个≤100MB）；全部直接进入「我的资料 → 待分类」，不自动贴标签；在我的资料里选标签并确认归类后才进入正式列表。
 - 「全屏识别」是桌面 Edge/Chrome 的屏幕共享 OCR：授权共享整个屏幕 → 每约 3.5 秒抓帧 → RapidOCR 识别 → 只显示/保存为未确认草稿；点「■ 结束识别」或浏览器停止共享即停止，点「确认保存到待分类」才创建资料，否则可丢弃。默认不保存截图/录屏，只保存文字。
+- 全屏识别期间实时显示「时间 + 新增行数 + 新增文字」，并显示上次识别时间；便于知道什么时候识别到了什么。
 - PiP 窗口里若原生文件选择器打不开，可用小窗内的「在普通标签页打开上传」入口，用同一短时令牌在普通标签页上传文件。
 - Streamlit Cloud 需要 `packages.txt`（libgl1、libglib2.0-0t64、libgomp1）供 OpenCV/RapidOCR 使用；自托管 Dockerfile 已包含相应系统库。
 - 浏览器不支持画中画时，会提示并使用「备用：页面内速记窗」（同会话、保存到账号）。

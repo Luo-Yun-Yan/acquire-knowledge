@@ -55,13 +55,12 @@ API_LABEL_TO_TYPE = {label: kind for kind, label in API_TYPE_LABELS.items()}
 LOCAL_USERNAME = "local"
 PBKDF2_ROUNDS = 200_000
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,20}$")
-MODULES_PATH = DATA_DIR / "modules.json" if DATA_DIR is not None else None
 APP_ICON = APP_DIR / "icon.png"
-DEFAULT_MODULES = {"ocr": True}
 OCR_MAX_BYTES = 5 * 1024 * 1024
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
-OCR_MISSING = "未安装 OCR 依赖，运行 pip install rapidocr_onnxruntime"
 _OCR_ENGINE = None
+REMEMBER_COOKIE_NAME = "shizhi_remember"
+REMEMBER_TOKEN_DAYS = 30
 
 TRANSLATE_LANGUAGE_OPTIONS = [
     "英语", "简体中文", "繁体中文", "日语", "韩语", "法语", "德语", "西班牙语",
@@ -572,34 +571,6 @@ def split_list(value):
         if item and item not in items:
             items.append(item)
     return items
-
-
-def load_modules():
-    """读取 modules.json 的模块开关，缺失或损坏时回退为全部关闭。"""
-    modules = dict(DEFAULT_MODULES)
-    if MODULES_PATH is None:
-        return modules
-    try:
-        loaded = json.loads(MODULES_PATH.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            modules.update(loaded)
-            modules["ocr"] = bool(modules.get("ocr", False))
-    except (OSError, ValueError, TypeError):
-        pass
-    return modules
-
-
-def save_modules(modules):
-    """把模块开关写回 modules.json，成功返回 True。"""
-    if MODULES_PATH is None:
-        return False
-    try:
-        MODULES_PATH.write_text(
-            json.dumps(modules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        return True
-    except OSError:
-        return False
 
 
 def valid_hex_color(value, fallback=None):
@@ -1457,6 +1428,18 @@ def init_db():
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS remember_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at REAL NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_remember_tokens_user ON remember_tokens(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_remember_tokens_expires ON remember_tokens(expires_at)")
         seed_default_channels(conn)
         conn.commit()
 
@@ -3077,6 +3060,67 @@ def show_flash():
         st.success(flash)
 
 
+def issue_remember_token(user_id):
+    """签发 30 天自动登录 token，只把 SHA256 哈希写库。"""
+    raw = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    now_ts = time.time()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("DELETE FROM remember_tokens WHERE expires_at <= ?", (now_ts,))
+        conn.execute(
+            "INSERT INTO remember_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+            (digest, int(user_id), now_ts + REMEMBER_TOKEN_DAYS * 24 * 3600, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        conn.commit()
+    return raw
+
+
+def resolve_remember_token(raw_token):
+    """校验自动登录 cookie token，返回用户；无效/过期返回 None。"""
+    token = str(raw_token or "").strip()
+    if not token or len(token) > 200:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        row = conn.execute(
+            "SELECT user_id, expires_at FROM remember_tokens WHERE token_hash = ?", (digest,)
+        ).fetchone()
+    if row is None or float(row[1]) <= time.time():
+        return None
+    return get_user(row[0])
+
+
+def revoke_remember_token(raw_token):
+    """退出时只撤销当前浏览器设备的自动登录 token。"""
+    token = str(raw_token or "").strip()
+    if not token:
+        return
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("DELETE FROM remember_tokens WHERE token_hash = ?", (digest,))
+        conn.commit()
+
+
+def read_remember_cookie():
+    """从请求 cookie 读取自动登录 token。"""
+    try:
+        return str(st.context.cookies.get(REMEMBER_COOKIE_NAME, "") or "").strip()
+    except Exception:
+        return ""
+
+
+def write_remember_cookie(token):
+    """通过同源 iframe 写入/清除 30 天自动登录 cookie（不写账号密码）。"""
+    if token:
+        value = json.dumps(REMEMBER_COOKIE_NAME + "=" + token + "; Max-Age=" + str(REMEMBER_TOKEN_DAYS * 24 * 3600) + "; Path=/; SameSite=Lax")
+        clear = "false"
+    else:
+        value = json.dumps(REMEMBER_COOKIE_NAME + "=; Max-Age=0; Path=/; SameSite=Lax")
+        clear = "true"
+    script = "<script>document.cookie = " + value + " + (location.protocol === 'https:' ? '; Secure' : '');</script>"
+    st.iframe(script, height=1)
+
+
 def show_auth():
     """未登录时：空库先创建首个管理员，之后显示登录和注册表单。"""
     st.title("📚 拾知")
@@ -3114,12 +3158,17 @@ def show_auth():
         with st.form("login_form"):
             login_name = st.text_input("用户名", key="login_username")
             login_password = st.text_input("密码", type="password", key="login_password")
+            login_remember = st.checkbox("在这台设备上自动登录（30 天）", value=True, key="login_remember")
             login_clicked = st.form_submit_button("登录")
         if login_clicked:
             user = login_user(login_name, login_password)
             if user is None:
                 st.error("用户名或密码不正确。")
             else:
+                if login_remember:
+                    st.session_state.remember_cookie_set = issue_remember_token(user["id"])
+                else:
+                    st.session_state.remember_cookie_clear = True
                 st.session_state.user_id = user["id"]
                 st.session_state.username = user["username"]
                 st.session_state.flash = f"欢迎回来，{user['username']}！"
@@ -3333,8 +3382,6 @@ def show_my_records(user):
     with st.expander("🏷️ 标签管理"):
         show_tag_manager(user_id, labels)
 
-    ocr_on = False
-
     version = st.session_state.get("form_version", 0)
     tag_version = st.session_state.get("tags_version", 0)
     pending = st.session_state.pop("pending_fill", None)
@@ -3358,18 +3405,6 @@ def show_my_records(user):
             key=f"record_video_upload_{version}",
             help="视频保存到 data/videos，单条不超过 100MB；保存后用 st.video 播放。",
         )
-        ocr_upload = None
-        ocr_clicked = False
-        if ocr_on:
-            st.markdown("**OCR 图片转文字**")
-            ocr_upload = st.file_uploader(
-                "上传图片识别文字",
-                type=["png", "jpg", "jpeg", "webp"],
-                key=f"ocr_upload_{version}",
-                help="支持 png / jpg / jpeg / webp，单张不超过 5MB；识别后自动整理并把文字填进正文，可修改后再保存。",
-            )
-            ocr_col, _ = st.columns([1, 4])
-            ocr_clicked = ocr_col.form_submit_button("识别")
         col_rule, col_ai, col_save, _ = st.columns([1, 1, 1, 3])
         rule_clicked = col_rule.form_submit_button("自动整理")
         ai_clicked = col_ai.form_submit_button("AI 整理")
@@ -3379,29 +3414,7 @@ def show_my_records(user):
     if notice:
         getattr(st, notice[0])(notice[1])
 
-    if ocr_clicked:
-        problem = validate_ocr_upload(ocr_upload)
-        if problem:
-            st.session_state.organize_notice = ("warning", problem)
-        else:
-            recognized, error = recognize_image(ocr_upload.getvalue())
-            if error:
-                st.session_state.organize_notice = ("warning", error)
-            elif not recognized.strip():
-                st.session_state.organize_notice = ("warning", "没有识别出文字，请换一张清晰的图片。")
-            else:
-                result = organize(recognized, user_id)
-                result["text"] = recognized
-                st.session_state.pending_fill = result
-                if result["hits"]:
-                    reason = f"出现了 {'、'.join(result['hits'])}，所以推荐 {'、'.join(result['tags'])}"
-                else:
-                    reason = "没有命中关键词，没有推荐标签。"
-                st.session_state.organize_notice = (
-                    "success", f"识别完成，已自动整理标题、摘要和标签。{reason}"
-                )
-        st.rerun()
-    elif rule_clicked:
+    if rule_clicked:
         if not text.strip():
             st.warning("请先粘贴文本，再点自动整理。")
         else:
@@ -3435,7 +3448,6 @@ def show_my_records(user):
         summary = summary.strip()
         text = text.strip()
         tags = [tag for tag in tags if tag in label_names]
-        has_ocr_image = ocr_on and ocr_upload is not None
         if upload is not None and video_upload is None and Path(upload.name or "").suffix.lower() in (".mp4", ".webm"):
             video_upload = upload
             upload = None
@@ -3444,32 +3456,18 @@ def show_my_records(user):
         elif text and (upload or video_upload):
             st.warning("文本和上传文件请二选一。")
         elif text:
-            source_image = ""
-            save_ok = True
-            if has_ocr_image:
-                problem = validate_ocr_upload(ocr_upload)
-                if problem:
-                    st.warning(problem)
-                    save_ok = False
-                else:
-                    source_image, _ = copy_upload(ocr_upload)
-            if save_ok:
-                add_record(user_id, "text", text, title, tags, summary, source_image)
-                st.session_state.flash = "已保存文本资料。"
-                st.session_state.form_version = version + 1
-                st.rerun()
+            add_record(user_id, "text", text, title, tags, summary)
+            st.session_state.flash = "已保存文本资料。"
+            st.session_state.form_version = version + 1
+            st.rerun()
         elif upload and video_upload:
             st.warning("普通上传和视频请二选一。")
-        elif upload and has_ocr_image:
-            st.warning("普通上传和 OCR 图片请二选一。")
         elif upload:
             content, record_type = copy_upload(upload)
             add_record(user_id, record_type, content, title, tags, summary)
             st.session_state.flash = "已保存上传的资料。"
             st.session_state.form_version = version + 1
             st.rerun()
-        elif video_upload and has_ocr_image:
-            st.warning("视频和 OCR 图片请二选一。")
         elif video_upload:
             problem = validate_video_upload(video_upload)
             if problem:
@@ -3480,18 +3478,8 @@ def show_my_records(user):
                 st.session_state.flash = "已保存视频资料。"
                 st.session_state.form_version = version + 1
                 st.rerun()
-        elif has_ocr_image:
-            problem = validate_ocr_upload(ocr_upload)
-            if problem:
-                st.warning(problem)
-            else:
-                content, _ = copy_upload(ocr_upload)
-                add_record(user_id, "image", content, title, tags, summary)
-                st.session_state.flash = "已保存上传的资料。"
-                st.session_state.form_version = version + 1
-                st.rerun()
         else:
-            st.warning("请粘贴文本、上传图片 / 文件 / 视频，或用 OCR 识别图片。")
+            st.warning("请粘贴文本、上传图片 / 文件 / 视频。")
 
     st.divider()
     col_search, col_filter = st.columns([3, 1])
@@ -4388,6 +4376,8 @@ def show_screen_ocr_panel(user):
             st.session_state.screen_ocr_last_event = event_id
             if kind == "started":
                 st.session_state.screen_capture_active = True
+                st.session_state.screen_ocr_feed = []
+                st.session_state.screen_ocr_last_at = ""
                 st.rerun()
             elif kind == "stop":
                 st.session_state.screen_capture_active = False
@@ -4403,10 +4393,18 @@ def show_screen_ocr_panel(user):
                         if error:
                             st.session_state.screen_ocr_error = error
                         else:
-                            merged, added = merge_ocr_lines(get_screen_draft(user_id), recognized)
+                            old_draft = get_screen_draft(user_id)
+                            old_lines = set(old_draft.splitlines())
+                            merged, added = merge_ocr_lines(old_draft, recognized)
                             if added:
                                 save_screen_draft(user_id, merged)
                                 st.session_state["screen_ocr_text"] = merged
+                            new_lines = [line for line in merged.splitlines() if line not in old_lines]
+                            seen_at = datetime.now().strftime("%H:%M:%S")
+                            feed = list(st.session_state.get("screen_ocr_feed", []))
+                            feed.insert(0, {"time": seen_at, "added": added, "lines": new_lines[:40]})
+                            st.session_state.screen_ocr_feed = feed[:8]
+                            st.session_state.screen_ocr_last_at = seen_at
                             st.session_state.screen_ocr_added = added
                     except Exception as exc:
                         st.session_state.screen_ocr_error = "屏幕帧处理失败：" + _ocr_error_detail(exc)
@@ -4417,10 +4415,25 @@ def show_screen_ocr_panel(user):
     draft = get_screen_draft(user_id)
     if not active and "screen_ocr_text" not in st.session_state and draft:
         st.session_state["screen_ocr_text"] = draft
+    feed = list(st.session_state.get("screen_ocr_feed", []))
+    last_at = st.session_state.get("screen_ocr_last_at", "")
     if active:
-        st.info("正在全屏识别，每几秒自动读一帧；请在上方控制条点「■ 结束识别」查看草稿。")
-        if getattr(st.session_state, "screen_ocr_added", None):
-            st.caption("最近一次新增 " + str(st.session_state.screen_ocr_added) + " 行；累计草稿约 " + str(len(draft)) + " 字。")
+        st.info("正在全屏识别 · 上次识别时间：" + (last_at or "等待第一帧") + " · 每约 3.5 秒自动读一帧。请用上方「■ 结束识别」查看草稿。")
+    if feed:
+        st.markdown("**🕒 实时识别记录（最新在上）**")
+        for item in feed[:5]:
+            lines = item.get("lines") or []
+            with st.container(border=True):
+                if lines:
+                    st.caption("🕒 " + item["time"] + " · 新增 " + str(item["added"]) + " 行")
+                    shown = "\n".join(lines[:18])
+                    st.write(shown + ("\n… 还有更多，见下方草稿" if len(lines) > 18 else ""))
+                else:
+                    st.caption("🕒 " + item["time"] + " · 已抓帧，没有发现新的文字")
+    elif active:
+        st.caption("正在等待第一帧文字识别结果…")
+    if active:
+        st.caption("草稿累计约 " + str(len(draft)) + " 字；结束识别后可修改再确认保存。")
     if draft or "screen_ocr_text" in st.session_state:
         st.subheader("🔎 全屏识别草稿（未保存）")
         text = st.text_area("识别内容（结束识别后可修改）", key="screen_ocr_text", height=280, disabled=active)
@@ -4435,12 +4448,16 @@ def show_screen_ocr_panel(user):
                     clear_screen_draft(user_id)
                     st.session_state.pop("screen_ocr_text", None)
                     st.session_state.pop("screen_capture_active", None)
+                    st.session_state.pop("screen_ocr_feed", None)
+                    st.session_state.pop("screen_ocr_last_at", None)
                     st.session_state.screen_ocr_notice = "已保存到「我的资料 → 待分类」。"
                     st.rerun()
             if col_drop.button("🗑 丢弃草稿", key="screen_ocr_discard"):
                 clear_screen_draft(user_id)
                 st.session_state.pop("screen_ocr_text", None)
                 st.session_state.pop("screen_capture_active", None)
+                st.session_state.pop("screen_ocr_feed", None)
+                st.session_state.pop("screen_ocr_last_at", None)
                 st.session_state.screen_ocr_notice = "已丢弃全屏识别草稿。"
                 st.rerun()
     st.caption("仅桌面 Edge / Chrome 支持屏幕共享；受系统保护的窗口可能黑屏。默认不保存屏幕截图或录屏，只保存识别文字。")
@@ -5026,16 +5043,31 @@ def main():
             show_token_float_page(float_user)
         return
     if st.session_state.get("do_logout"):
+        revoke_remember_token(read_remember_cookie())
         for key in list(st.session_state.keys()):
             st.session_state.pop(key)
+        st.session_state["remember_cookie_clear"] = True
         st.rerun()
+    pending_remember_clear = st.session_state.pop("remember_cookie_clear", False)
+    pending_remember_set = st.session_state.pop("remember_cookie_set", "")
+    if pending_remember_clear:
+        write_remember_cookie("")
+    elif pending_remember_set:
+        write_remember_cookie(pending_remember_set)
     user = get_user(st.session_state.get("user_id"))
     if user is None:
-        st.session_state.pop("user_id", None)
-        st.session_state.pop("username", None)
-        apply_appearance()
-        show_auth()
-        return
+        remembered_user = resolve_remember_token(read_remember_cookie())
+        if remembered_user is not None:
+            user = remembered_user
+            st.session_state.user_id = user["id"]
+            st.session_state.username = user["username"]
+            st.session_state.flash = f"欢迎回来，{user['username']}！已自动登录。"
+        else:
+            st.session_state.pop("user_id", None)
+            st.session_state.pop("username", None)
+            apply_appearance()
+            show_auth()
+            return
     apply_appearance(user)
     page = show_sidebar(user)
     show_flash()
