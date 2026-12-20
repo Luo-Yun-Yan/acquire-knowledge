@@ -5,10 +5,10 @@
   "notes": "登录页APK改由云版直接下发（手机浏览器点击即可下载）；设备版入口增加同页备用链接；Android端下载按钮原生安装。已含三态屏幕摘录悬浮球与黄色更新公告。",
   "device": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk",
-    "sha256": "17a3764537b892755a3cac61ca39bd99174dd2c7a34ebd00ae2e41ed8c7114ce"
+    "sha256": "088984a7168d89318365abd76664a53aba0b298adb4ec13dd9d1c474600a3604"
   },
   "cloud": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk",
-    "sha256": "50f2ea3f13a4cc4fb403edbc65fe8bc762c2953da445f3a3c4718e4fd1072b0c"
+    "sha256": "fd520220c4ac03a7101e0b276570c23fc41af2d713c4c77ac8480adf7f12f788"
   }
 }
