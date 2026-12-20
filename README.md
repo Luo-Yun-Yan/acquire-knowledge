@@ -36,12 +36,12 @@
 | **设备版 APK（离线）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk> | Android，内置设备版页面，数据在手机本地 IndexedDB，不需要服务器或 API |
 | **云版 APK（可填服务器）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk> | Android，首次启动显示「云端服务器地址」填写；默认公共云版，也可填自己的自托管地址 |
 
-- 两个应用 ID 不同，可同时安装；**测试签名**，安装时需允许未知来源，不是应用商店版。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
+- 两个应用 ID 不同，可同时安装；**固定测试签名 v2.0.0**，安装时需允许安装未知应用，不是应用商店版。v1 若签名不一致需卸载旧版，再用手机浏览器下载 v2 一次；之后 APK 内可下载安装另一版本/更新。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
 - 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
 - 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
-- Windows 悬浮窗下载：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-float-windows.zip>。
+- 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：悬浮窗改为当前登录会话内的悬浮速记浮层，不用重新登录。
 
-云版「功能运行」新增「1. 🪟 悬浮窗」；「我的资料」新增 JSON 备份导出/导入（兼容设备版、含附件、追加不覆盖）；云版设置显示部署自检与服务器填写。
+云版「功能运行」有「1. 🪟 悬浮窗」同会话速记浮层；Android APK 内是 Java 原生 `SYSTEM_ALERT_WINDOW` 悬浮窗（Android 14 `specialUse` 前台服务），不需 Python，并带应用内「悬浮笔记」列表。电脑端不再提供被系统阻止的 Windows 下载脚本。「我的资料」支持 JSON 备份导出/导入。
 
 ## 设备版（本地离线 PWA）
 
