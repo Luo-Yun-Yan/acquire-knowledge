@@ -18,7 +18,7 @@ import time
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from uuid import uuid4
 
 import requests
@@ -4097,41 +4097,15 @@ def resolve_float_token(raw_token):
 
 
 def show_float_pip_button(user_id):
-    """画出真正的浏览器画中画悬浮窗按钮；令牌只给当前账号的极简速记页。"""
+    """画出画中画悬浮窗入口：顶层启动页 + 短时令牌极简速记页。"""
     base_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/")
-    float_url = f"{base_url}/?float=1&token={issue_float_token(user_id)}"
-    html_code = f"""
-<div style="font-family:system-ui,'Microsoft YaHei',sans-serif;color:#f5f7fa;padding:2px 0">
-  <button id="shizhi-pip-btn" style="width:100%;min-height:48px;border:1px solid #3b82f6;border-radius:10px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:700;cursor:pointer">🪟 打开画中画悬浮窗</button>
-  <div id="shizhi-pip-msg" style="margin-top:6px;font-size:12px;color:#b8c4d4">桌面 Edge/Chrome 支持画中画置顶小窗；不支持时会提示，可用下方页内速记备用。</div>
-</div>
-<script>
-(function() {{
-  var btn = document.getElementById('shizhi-pip-btn');
-  var msg = document.getElementById('shizhi-pip-msg');
-  var url = {json.dumps(float_url)};
-  btn.addEventListener('click', function() {{
-    if (!('documentPictureInPicture' in window)) {{
-      msg.textContent = '当前浏览器不支持画中画悬浮窗，请用桌面版 Edge/Chrome；下方页内速记仍可使用。';
-      return;
-    }}
-    window.documentPictureInPicture.requestWindow({{ width: 380, height: 580 }}).then(function(win) {{
-      win.document.body.style.cssText = 'margin:0;background:#0f1115;height:100vh;overflow:hidden';
-      var frame = document.createElement('iframe');
-      frame.src = url;
-      frame.setAttribute('allow', 'clipboard-read; clipboard-write');
-      frame.style.cssText = 'width:100%;height:100vh;border:0;display:block';
-      win.document.body.appendChild(frame);
-      win.document.title = '拾知 · 悬浮速记';
-      msg.textContent = '已打开置顶小窗，在浮窗里填写并保存即可。';
-    }}).catch(function(err) {{
-      msg.textContent = '打开画中画失败：' + err.message + '。请用最新版桌面 Edge/Chrome，或使用页内速记备用。';
-    }});
-  }});
-}})();
-</script>
-"""
-    st.iframe(html_code, height=116)
+    token = issue_float_token(user_id)
+    launcher_url = (
+        DEVICE_EDITION_URL.rstrip("/") + "/float-pip.html?server="
+        + quote(base_url, safe="") + "&token=" + quote(token, safe="")
+    )
+    st.link_button("🪟 打开画中画悬浮窗", launcher_url, use_container_width=True)
+    st.caption("点击会打开一个置顶小窗启动页（新标签）；在启动页点「开启画中画」就会弹出桌面置顶小窗。不要关闭启动页（关闭会同时关掉小窗）；小窗里无需重新登录。不支持画中画的浏览器请用下方页内速记。")
 
 
 def show_token_float_page(user):
