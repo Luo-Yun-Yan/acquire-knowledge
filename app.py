@@ -53,11 +53,18 @@ PBKDF2_ROUNDS = 200_000
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff]{2,20}$")
 MODULES_PATH = DATA_DIR / "modules.json" if DATA_DIR is not None else None
 APP_ICON = APP_DIR / "icon.png"
-DEFAULT_MODULES = {"ocr": False}
+DEFAULT_MODULES = {"ocr": True}
 OCR_MAX_BYTES = 5 * 1024 * 1024
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
 OCR_MISSING = "未安装 OCR 依赖，运行 pip install rapidocr_onnxruntime"
 _OCR_ENGINE = None
+
+TRANSLATE_LANGUAGE_OPTIONS = [
+    "英语", "简体中文", "繁体中文", "日语", "韩语", "法语", "德语", "西班牙语",
+    "俄语", "阿拉伯语", "葡萄牙语", "意大利语", "泰语", "越南语",
+    "印度尼西亚语", "马来语", "印地语", "其他语言（手动填写）",
+]
+TRANSLATE_SOURCE_OPTIONS = ["自动检测"] + TRANSLATE_LANGUAGE_OPTIONS[:-1]
 
 FEEDBACK_KINDS = ["功能建议", "问题反馈", "其他"]
 FEEDBACK_STATUSES = ["未处理", "已处理"]
@@ -161,13 +168,15 @@ def deployment_checks(user_id):
         checks.append(("AI 接口渠道", False, f"渠道检查失败（原文：{exc}）"))
 
     ocr_installed = importlib.util.find_spec("rapidocr_onnxruntime") is not None
-    ocr_enabled = bool(load_modules().get("ocr", False))
-    checks.append((
-        "OCR 接口",
-        ocr_installed or not ocr_enabled,
-        "依赖已安装" + ("，模块开关已开启" if ocr_enabled else "，模块开关未开启（可在我的资料里打开）")
-        if ocr_installed else OCR_MISSING + "（OCR 关闭时不影响其它功能）",
-    ))
+    if not ocr_installed:
+        checks.append(("OCR 图片转文字", False, "当前运行环境没有安装 OCR 组件，请部署管理员按依赖清单安装。"))
+    else:
+        ocr_engine, ocr_error = load_ocr_engine()
+        checks.append((
+            "OCR 图片转文字",
+            ocr_engine is not None,
+            "组件已安装，引擎可以正常加载；OCR 始终可用。" if ocr_engine is not None else "组件已安装，但引擎加载失败：" + ocr_error,
+        ))
     checks.append((
         "API 请求依赖",
         importlib.util.find_spec("requests") is not None,
@@ -785,17 +794,28 @@ def apply_appearance(user=None):
     st.markdown(appearance_css(theme, font_size, custom_theme), unsafe_allow_html=True)
 
 
+def _ocr_error_detail(exc):
+    """把 OCR 加载异常压成短诊断文本，不暴露内部堆栈。"""
+    return f"{type(exc).__name__}: " + str(exc).replace("\n", " ")[:240]
+
+
 def load_ocr_engine():
-    """延迟加载 RapidOCR 引擎，未装或加载失败时返回 None 和提示。"""
+    """延迟加载 RapidOCR 引擎，返回引擎及可诊断的错误文本。"""
     global _OCR_ENGINE
     if _OCR_ENGINE is not None:
         return _OCR_ENGINE, ""
+    if importlib.util.find_spec("rapidocr_onnxruntime") is None:
+        return None, "当前运行环境没有安装 OCR 组件，请部署管理员按 requirements.txt 安装。"
     try:
         from rapidocr_onnxruntime import RapidOCR
+    except Exception as exc:
+        hint = "（服务器缺少 OpenGL 运行库）" if "libGL" in str(exc) else ""
+        return None, "OCR 组件导入失败：" + _ocr_error_detail(exc) + hint
+    try:
         _OCR_ENGINE = RapidOCR()
-    except Exception:
-        _OCR_ENGINE = None
-        return None, OCR_MISSING
+    except Exception as exc:
+        hint = "（服务器缺少 OpenGL 运行库）" if "libGL" in str(exc) else ""
+        return None, "OCR 引擎初始化失败：" + _ocr_error_detail(exc) + hint
     return _OCR_ENGINE, ""
 
 
@@ -1720,14 +1740,19 @@ def organize_with_ai(text, user_id=None):
         return None, "AI 返回解析失败"
 
 
-def translate_text(text, target_language, user_id):
+def translate_text(text, target_language, user_id, source_language="自动检测"):
     """用当前账号选中的 API 渠道翻译文字，返回译文和原因。"""
     text = (text or "").strip()
-    target = (target_language or "").strip() or "中文"
+    target = (target_language or "").strip() or "英语"
+    source = (source_language or "").strip() or "自动检测"
     if not text:
         return "", "请先输入需要翻译的文字。"
     channel = get_current_channel(user_id)
-    prompt = f"请把下面文字翻译成{target}，只输出译文，不要解释。\n\n{text}"
+    if source == "自动检测":
+        direction = f"请先判断原文语言，再把下面文字翻译成{target}"
+    else:
+        direction = f"请把下面的{source}文字翻译成{target}"
+    prompt = direction + "，只输出译文，不要解释。\n\n" + text
     return channel_chat(
         channel,
         [
@@ -3079,10 +3104,13 @@ def show_sidebar(user):
             f"{avatar_html(user['id'], 28)} **{html.escape(user['username'])}**",
             unsafe_allow_html=True,
         )
-        pages = ["我的资料", "分享区", "个人主页", "思维导图", "功能运行", "设置", "意见反馈", "使用说明"]
+        pages = ["我的资料", "图片转文字", "分享区", "个人主页", "思维导图", "功能运行", "设置", "意见反馈", "使用说明"]
         if user["is_admin"]:
             pages.append("管理")
-        page = st.radio("导航", pages)
+        nav_request = st.session_state.pop("nav_request", None)
+        if nav_request in pages:
+            st.session_state["main_nav"] = nav_request
+        page = st.radio("导航", pages, key="main_nav")
         st.divider()
         if st.session_state.get("pending_logout"):
             st.warning("确定退出登录吗？")
@@ -3184,23 +3212,14 @@ def show_my_records(user):
     else:
         st.caption("标签说明：还没有标签，请在下面的「标签管理」里新增。")
 
+    if st.button("🖼️ 图片转文字：上传截图，提取文字", key="goto_ocr_page", use_container_width=True):
+        st.session_state.nav_request = "图片转文字"
+        st.rerun()
+
     with st.expander("🏷️ 标签管理"):
         show_tag_manager(user_id, labels)
 
-    current_modules = load_modules()
-    with st.expander("🧩 模块开关"):
-        st.caption("可选模块开关保存在 modules.json，默认全部关闭。")
-        ocr_on_ui = st.toggle(
-            "OCR 图片转文字（需要 rapidocr_onnxruntime）",
-            value=bool(current_modules.get("ocr", False)),
-            key="ocr_module_toggle",
-        )
-        if ocr_on_ui != bool(current_modules.get("ocr", False)):
-            current_modules["ocr"] = ocr_on_ui
-            if save_modules(current_modules):
-                st.rerun()
-            st.warning("模块开关保存失败，请检查 modules.json 是否可写。")
-    ocr_on = bool(load_modules().get("ocr", False))
+    ocr_on = True
 
     version = st.session_state.get("form_version", 0)
     tag_version = st.session_state.get("tags_version", 0)
@@ -4142,6 +4161,57 @@ def show_quick_float_form(prefix):
             st.rerun()
 
 
+def show_ocr_page(user):
+    """独立图片转文字页：识别后可校对，再保存为资料。"""
+    user_id = user["id"]
+    st.title("🖼️ 图片转文字")
+    st.caption("上传一张清晰截图，由服务器本地 RapidOCR 提取文字（不调用外部 AI）。识别后可修改，再保存进资料库。")
+    version = st.session_state.get("ocr_page_version", 0)
+    image = st.file_uploader(
+        "上传图片（png / jpg / jpeg / webp，≤5MB）",
+        type=["png", "jpg", "jpeg", "webp"],
+        key=f"ocr_page_upload_{version}",
+    )
+    if image is not None:
+        st.image(image.getvalue(), caption="待识别图片", width=360)
+    clicked = st.button("识别图片文字", key=f"ocr_page_click_{version}", type="primary", use_container_width=True)
+    if clicked:
+        problem = validate_ocr_upload(image)
+        if problem:
+            st.warning(problem)
+        else:
+            recognized, error = recognize_image(image.getvalue())
+            if error:
+                st.error("OCR 暂不可用：" + error)
+                st.caption("如果是部署环境问题，请到「设置 → 部署与配置自检」查看 OCR 条目；无需自己 pip install。")
+            elif not recognized.strip():
+                st.warning("没有识别出文字，请换一张更清晰、文字更大的图片。")
+            else:
+                st.session_state["ocr_page_text"] = recognized
+                st.success("识别完成，请在下面核对文字并修改。")
+    if "ocr_page_text" in st.session_state:
+        content = st.text_area("识别出的文字（可修改）", key="ocr_page_text", height=260)
+        if st.button("自动整理并保存", key=f"ocr_page_save_{version}", use_container_width=True):
+            content = (content or "").strip()
+            if not content:
+                st.warning("识别文字不能为空。")
+            elif image is None:
+                st.warning("请保留/重新上传原图后再保存，才能保留 OCR 原图。")
+            else:
+                problem = validate_ocr_upload(image)
+                if problem:
+                    st.warning(problem)
+                else:
+                    source_image, _ = copy_upload(image)
+                    result = organize(content, user_id)
+                    add_record(user_id, "text", content, result["title"], result["tags"], result["summary"], source_image)
+                    st.session_state.ocr_page_version = version + 1
+                    st.session_state.pop("ocr_page_text", None)
+                    st.session_state.flash = ("success", "已把识别文字存进资料库：" + result["title"])
+                    st.rerun()
+    st.caption("小贴士：同一张截图可直接在「我的资料 → 添加资料」的 OCR 区域识别；也可以从悬浮窗的「全屏识别」连续摘录文字草稿。")
+
+
 def show_tools(user):
     """画出「功能运行」页：悬浮窗、图片转文字、翻译和链接总结。"""
     user_id = user["id"]
@@ -4210,13 +4280,22 @@ def show_tools(user):
     st.subheader("3. 🌐 翻译")
     st.caption("把一段文字翻译成目标语言；使用当前 API 渠道，译文可修改并保存成资料。")
     translate_input = st.text_area("要翻译的文字", key="tools_translate_input")
-    translate_target = st.text_input("目标语言", value="中文", key="tools_translate_target")
+    source_col, target_col = st.columns(2)
+    translate_source = source_col.selectbox("源语言", TRANSLATE_SOURCE_OPTIONS, key="tools_translate_source_select")
+    translate_target_choice = target_col.selectbox("目标语言", TRANSLATE_LANGUAGE_OPTIONS, key="tools_translate_target_select")
+    custom_target = ""
+    if translate_target_choice == "其他语言（手动填写）":
+        custom_target = st.text_input("请输入目标语言", key="tools_translate_custom_target").strip()
+    translate_target = custom_target if translate_target_choice == "其他语言（手动填写）" else translate_target_choice
+    st.caption("翻译使用当前 API 渠道；可指定源语言或自动检测，目标语言不再仅限中文。")
     if st.button("翻译", key="tools_translate_button"):
         content = translate_input.strip()
         if not content:
             st.warning("请先输入需要翻译的文字。")
+        elif not translate_target:
+            st.warning("请填写目标语言。")
         else:
-            result, error = translate_text(content, translate_target, user_id)
+            result, error = translate_text(content, translate_target, user_id, translate_source)
             if error:
                 st.session_state.tools_translate_result = content
                 st.session_state.tools_translate_notice = (
@@ -4227,7 +4306,7 @@ def show_tools(user):
                 st.session_state.tools_translate_result = result
                 st.session_state.tools_translate_notice = (
                     "success",
-                    f"翻译完成（目标语言：{translate_target.strip() or '中文'}）。",
+                    f"翻译完成（{translate_source} → {translate_target}）。",
                 )
     translate_notice = st.session_state.pop("tools_translate_notice", None)
     if translate_notice:
@@ -4723,6 +4802,8 @@ def main():
         show_home(user)
     elif page == "思维导图":
         show_mindmap(user)
+    elif page == "图片转文字":
+        show_ocr_page(user)
     elif page == "功能运行":
         show_tools(user)
     elif page == "设置":

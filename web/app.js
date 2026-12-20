@@ -91,7 +91,7 @@
     if (input) input.value = saved;
     updateCloudServerLinks(saved);
     const status = $("cloudServerStatus");
-    if (status) status.textContent = saved === DEFAULT_CLOUD_SERVER ? "当前使用公共体验云版。" : "当前云端服务器：" + saved;
+    if (status) status.textContent = saved === DEFAULT_CLOUD_SERVER ? "仅用于打开云版（不同步设备版数据）：公共体验云版" : "仅用于打开云版（不同步设备版数据）：" + saved;
   }
 
   async function saveCloudServer() {
@@ -105,13 +105,13 @@
     try { localStorage.setItem(CLOUD_SERVER_KEY, url); } catch (error) {}
     updateCloudServerLinks(url);
     if (status) status.textContent = "已保存，正在测试连接：" + url;
-    toast("已保存云端服务器地址，正在测试连接…", "info");
+    toast("已保存云版链接地址（仅跳转，不同步设备版数据），正在测试连接…", "info");
     const controller = new AbortController();
     const timer = setTimeout(function () { controller.abort(); }, 8000);
     try {
       await fetch(url, { mode: "no-cors", cache: "no-store", signal: controller.signal });
-      if (status) status.textContent = "连接成功，已保存：" + url;
-      toast("云端服务器地址已保存，连接测试成功。", "success");
+      if (status) status.textContent = "云版入口地址可访问（仍只用于跳转，不同步设备数据）：" + url;
+      toast("云版入口地址已保存且可访问；设备版数据不会同步到云版。", "success");
     } catch (error) {
       if (status) status.textContent = "地址已保存，但这次测试未连上：" + url + "。请检查网络或地址。";
       toast("地址已保存，但当前没连上该服务器，请检查地址后重试。", "warn");

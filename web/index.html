@@ -20,13 +20,13 @@
       <span class="logo" aria-hidden="true">拾</span>
       <div>
         <h1>拾知 · 设备版</h1>
-        <p>本地离线 · 数据只在这台设备的浏览器 IndexedDB</p>
+        <p>本地离线优先 · 核心功能不用服务器 / API · 数据只在这台设备的浏览器 IndexedDB</p>
       </div>
     </div>
   </header>
 
   <main class="container">
-    <p class="intro">手机不靠电脑也能用：添加文字、图片、文件或视频，搜索、筛选、备份都只在你自己的设备浏览器完成，不上传任何服务器。</p>
+    <p class="intro">添加文字、图片、文件或视频，搜索、筛选、备份都只在你自己的设备浏览器完成，不上传任何服务器。核心功能不用填任何设置；「AI 整理」是可选联网功能，只有你主动点击并填了 API Key 才会把文字发给所填接口。</p>
 
     <section class="panel" id="appDownloads" aria-label="安装 App">
       <div class="panel-inner">
@@ -97,9 +97,10 @@
     </section>
 
     <details class="panel" id="settingsPanel">
-      <summary>⚙️ 设置</summary>
+      <summary>⚙️ 设置（外观 / 可选 AI）</summary>
       <div class="panel-inner">
         <form id="settingsForm" autocomplete="off">
+          <p class="hint"><strong>本地离线核心功能无需填写本页任何内容。</strong> DeepSeek API Key 只用于你主动点击「AI 整理」时的可选联网整理；不填也能使用本地规则整理。</p>
           <div class="grid-two">
             <label class="field"><span>主题颜色</span>
               <select id="themeSelect">
@@ -134,26 +135,26 @@
             </div>
           </fieldset>
           <hr class="divider">
-          <label class="field"><span>DeepSeek API Key（只保存在这个浏览器）</span>
+          <label class="field"><span>DeepSeek API Key（可选 · 只保存在这个浏览器）</span>
             <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
           </label>
           <p class="hint" id="apiKeyState">还没有保存 API Key。</p>
           <label class="field"><span>模型名</span>
             <input id="modelInput" type="text" value="deepseek-flash" spellcheck="false">
           </label>
-          <p class="hint">Key 只保存在本机浏览器 localStorage，不会显示在页面、导出 JSON 或发给本应用的任何服务器；点「AI 整理」时会直接发给你填写的 DeepSeek 接口。留空 API Key 表示不修改已保存的值。</p>
+          <p class="hint">可选联网：Key 只保存在本机浏览器 localStorage，不会显示在页面、导出 JSON 或发给本应用的任何服务器；只有点「AI 整理」时才会把正文发给你填写的 DeepSeek 接口。留空 Key 或没有网络时，仍可使用本地规则整理和全部离线资料功能。</p>
           <div class="actions"><button type="submit" class="primary">保存设置</button></div>
         </form>
       </div>
     </details>
 
     <details class="panel" id="serverPanel">
-      <summary>🌐 云端服务器填写</summary>
+      <summary>🌐 可选：前往完整云版（不使用、不同步设备版数据）</summary>
       <div class="panel-inner">
-        <label class="field"><span>云端服务器地址</span>
+        <label class="field"><span>云版地址（仅用于更新下方链接）</span>
           <input id="cloudServerInput" type="url" inputmode="url" spellcheck="false" placeholder="https://shizhi-cloud.streamlit.app">
         </label>
-        <p class="hint">默认是公共体验云版；也可以填你自己或朋友部署的自托管云版地址。保存和测试连接后会更新本页的「打开云端版」入口。</p>
+        <p class="hint">这里只是改「打开云端版」的跳转地址，<strong>不会把设备版资料上传或同步到云版</strong>，也不会用云版账号登录设备版。完全不用填也能正常离线使用；要换地址时，填公共云版或自己部署的云版地址，保存后会更新跳转入口。</p>
         <div class="backup-actions">
           <button type="button" id="saveCloudServerBtn" class="primary">保存并测试连接</button>
           <a id="cloudOpenLink" class="download-link" href="https://shizhi-cloud.streamlit.app" target="_blank" rel="noopener">打开云端版 →</a>
