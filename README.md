@@ -1,4 +1,6 @@
-﻿# 拾知
+# 拾知
+
+> **版权声明（All Rights Reserved）**：本仓库源码、文档、界面和图片是作者作品，不是开源许可项目。未经书面许可，不得复制、传播、再发布或商用。比赛评审只在赛事规则范围内查看、运行和评审。详见 [LICENSE](LICENSE) 与 [COPYRIGHT.md](COPYRIGHT.md)。
 
 拾知现在有云端版与设备版两份正式入口；云端版另有可长期保存的自托管部署方案：
 
@@ -143,7 +145,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 
 - 不再有本机 Streamlit 版、Windows 局域网「手机访问.bat」、桌面置顶悬浮窗 exe；这些旧入口依赖作者电脑，已移除。公开云版统一使用 `https://shizhi-cloud.streamlit.app`（云端容器），长期版由用户自托管。
 - 仓库不包含也不接受 `data.db`、`data/`、`.backup/`、`.tmp/`、`.venv/`、日志、exe、API Key/secret；`.gitignore` 已排除这些。运行数据只来自 `SHIZHI_DATA_DIR`，请勿传回仓库或开发者。
-- 设备版与自托管云版源码公开（仓库目前未附 LICENSE 许可证文件；转载/商用前请先与作者确认）；自托管安全（HTTPS、强密码、服务器补丁、备份、访问控制）由使用者自己负责。
+- 设备版与自托管云版源码公开可见，但采用 **All Rights Reserved** 版权声明（不是开源许可）：比赛评审按规则查看、运行；未经书面许可不得复制、再发布或商用，详见 LICENSE / COPYRIGHT.md；自托管安全（HTTPS、强密码、服务器补丁、备份、访问控制）由使用者自己负责。
 
 ## 文件入口
 
