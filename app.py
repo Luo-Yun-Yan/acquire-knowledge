@@ -229,8 +229,17 @@ def show_app_downloads(prefix):
     st.markdown("#### 📱 下载 App（两个版本）")
     st.caption("Android 安装包：设备版离线可用；云版首次启动可填写公共云地址或自己的服务器地址。测试签名，安装时需允许未知来源。")
     col_device, col_cloud = st.columns(2)
-    col_device.link_button("下载设备版 APK（离线）", APK_DEVICE_URL, use_container_width=True)
-    col_cloud.link_button("下载云版 APK（可填服务器）", APK_CLOUD_URL, use_container_width=True)
+    for column, label, filename in (
+        (col_device, "下载设备版 APK（离线）", "shizhi-device.apk"),
+        (col_cloud, "下载云版 APK（可填服务器）", "shizhi-cloud.apk"),
+    ):
+        path = APP_DIR / "web" / "downloads" / filename
+        if path.exists():
+            column.download_button(label, data=path.read_bytes(), file_name=filename,
+                                   mime="application/vnd.android.package-archive",
+                                   key=f"{prefix}_download_{filename}", use_container_width=True)
+        else:
+            column.warning(f"安装包 {filename} 尚未部署到当前服务器。")
 
 
 def _backup_data_url(data, mime):
@@ -3078,6 +3087,8 @@ def show_sidebar(user):
         st.divider()
         st.markdown("**🌐 另一个版本**")
         st.link_button("打开拾知 · 设备版", DEVICE_EDITION_URL, use_container_width=True)
+        st.markdown(f'<a href="{DEVICE_EDITION_URL}" target="_self">如果打不开新标签，点这里在同一页打开设备版</a>', unsafe_allow_html=True)
+        st.code(DEVICE_EDITION_URL)
         st.caption("设备版是离线个人资料库，数据只保存在使用者自己的设备，不连接本服务器。")
     return page
 
@@ -4471,6 +4482,7 @@ def show_settings(user):
     st.subheader("🌐 另一个版本：设备版")
     st.write("设备版是离线个人资料库，数据只保存在使用者自己的设备浏览器，不连接这台服务器。")
     st.link_button("打开拾知 · 设备版", DEVICE_EDITION_URL)
+    st.markdown(f'<a href="{DEVICE_EDITION_URL}" target="_self">如果打不开新标签，点这里在同一页打开设备版</a>', unsafe_allow_html=True)
     st.caption(f"设备版网址：{DEVICE_EDITION_URL}")
 
 

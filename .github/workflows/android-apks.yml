@@ -65,9 +65,9 @@ jobs:
       - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v4
-          name: "拾知 Android APK v4.0.0"
-          body: "v4.0.0：三态屏幕摘录悬浮球（本地ML Kit OCR）、黄色更新公告、动态更新按钮。APK 使用固定测试签名。"
+          tag_name: android-v5
+          name: "拾知 Android APK v5.0.0"
+          body: "v5.0.0：云版登录页 APK 改由 Streamlit 直接下发；设备版入口增加同页备用链接；Android 端适配下载按钮走原生安装器。"
           files: |
             dist/shizhi-device.apk
             dist/shizhi-cloud.apk
@@ -84,10 +84,10 @@ jobs:
           h2 = hashlib.sha256((base / "shizhi-cloud.apk").read_bytes()).hexdigest()
           (base / "SHA256SUMS.txt").write_text(h1 + "  shizhi-device.apk\n" + h2 + "  shizhi-cloud.apk\n", encoding="ascii")
           info = {
-              "versionCode": 4,
-              "versionName": "4.0.0",
+              "versionCode": 5,
+              "versionName": "5.0.0",
               "releasedAt": "2026-12-20",
-              "notes": "新增悬浮球/小窗/全屏三态、屏幕文字本地OCR摘录（不保存视频/图片）；黄色更新公告移到页面最上方；当前版本按钮显示更新，另一版本显示下载。请勿在摘录时打开私密内容。",
+              "notes": "登录页APK改由云版直接下发（手机浏览器点击即可下载）；设备版入口增加同页备用链接；Android端下载按钮原生安装。已含三态屏幕摘录悬浮球与黄色更新公告。",
               "device": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk", "sha256": h1},
               "cloud": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk", "sha256": h2},
           }
@@ -97,5 +97,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add web/downloads
           if git diff --cached --quiet; then exit 0; fi
-          git commit -m "ci: publish v4 APK downloads and latest manifest"
+          git commit -m "ci: publish v5 APK downloads and latest manifest"
           git push origin HEAD:main

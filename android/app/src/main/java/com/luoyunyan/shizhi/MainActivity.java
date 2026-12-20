@@ -185,11 +185,16 @@ public class MainActivity extends Activity {
                     document.body.appendChild(m);setTimeout(function(){if(m.parentNode)m.remove();},5000);
                   }
                   function relabel(){
-                    var links=document.querySelectorAll('a[href*=".apk"]');
-                    for(var i=0;i<links.length;i++){
-                      var a=links[i],h=a.href||'';
-                      if(h.indexOf(own)>=0){a.textContent=flavor==='device'?'⬆ 更新设备版 APK（离线）':'⬆ 更新云版 APK（可填服务器）';}
-                      else if(h.indexOf(other)>=0){a.textContent=flavor==='device'?'下载云版 APK（可填服务器）':'下载设备版 APK（离线）';}
+                    var nodes=document.querySelectorAll('a[href],button');
+                    for(var i=0;i<nodes.length;i++){
+                      var el=nodes[i],h=el.href||'',t=el.textContent||'';
+                      var isDevice=t.indexOf('设备版 APK')>=0||h.indexOf('shizhi-device.apk')>=0;
+                      var isCloud=t.indexOf('云版 APK')>=0||h.indexOf('shizhi-cloud.apk')>=0;
+                      if(!isDevice&&!isCloud)continue;
+                      var next='';
+                      if(isDevice)next=flavor==='device'?'⬆ 更新设备版 APK（离线）':'下载设备版 APK（离线）';
+                      else next=flavor==='cloud'?'⬆ 更新云版 APK（可填服务器）':'下载云版 APK（可填服务器）';
+                      if(el.textContent!==next)el.textContent=next;
                     }
                   }
                   function showUpdate(info){
@@ -224,9 +229,13 @@ public class MainActivity extends Activity {
                   document.body.appendChild(box);
                   relabel();setInterval(relabel,1200);setTimeout(function(){checkUpdate(false);},1500);
                   document.addEventListener('click',function(e){
-                    var a=e.target.closest&&e.target.closest('a');if(!a||!a.href)return;
-                    if(a.href.indexOf('.apk')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.downloadApk(a.href);}
-                    if(a.href.indexOf('float=1')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.requestOverlay();}
+                    var a=e.target.closest&&e.target.closest('a');
+                    if(a&&a.href){
+                      if(a.href.indexOf('.apk')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.downloadApk(a.href);}
+                      if(a.href.indexOf('float=1')>=0){e.preventDefault();e.stopPropagation();ShizhiNative.requestOverlay();}
+                    }
+                    var btn=e.target.closest&&e.target.closest('button');
+                    if(btn){var txt=btn.textContent||'';if(txt.indexOf('APK')>=0&&(txt.indexOf('设备版')>=0||txt.indexOf('云版')>=0)){e.preventDefault();e.stopPropagation();ShizhiNative.downloadApk(txt.indexOf('设备版')>=0?'https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk':'https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk');}}
                   },true);
                 })();
                 """;
