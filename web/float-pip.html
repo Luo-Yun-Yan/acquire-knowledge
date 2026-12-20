@@ -41,7 +41,7 @@
     status.textContent = "链接缺少有效的云端服务器地址或短时令牌，请回云版重新打开。";
     return;
   }
-  var frameUrl = target.origin + "/?float=1&token=" + encodeURIComponent(token);
+  var frameUrl = target.origin + "/~/+/?float=1&token=" + encodeURIComponent(token);
   button.addEventListener("click", function () {
     if (!("documentPictureInPicture" in window)) {
       status.textContent = "当前浏览器不支持 Document Picture-in-Picture。请用桌面版 Edge/Chrome，或回云版使用页内速记。";
