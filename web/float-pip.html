@@ -41,7 +41,7 @@
     status.textContent = "链接缺少有效的云端服务器地址或短时令牌，请回云版重新打开。";
     return;
   }
-  var frameUrl = target.origin + "/~/+/?float=1&token=" + encodeURIComponent(token);
+  var frameUrl = target.origin + "/?float=1&token=" + encodeURIComponent(token);
   button.addEventListener("click", function () {
     if (!("documentPictureInPicture" in window)) {
       status.textContent = "当前浏览器不支持 Document Picture-in-Picture。请用桌面版 Edge/Chrome，或回云版使用页内速记。";
@@ -49,15 +49,8 @@
     }
     button.disabled = true;
     window.documentPictureInPicture.requestWindow({ width: 380, height: 580 }).then(function (win) {
-      win.document.body.style.cssText = "margin:0;background:#0f1115;height:100vh;overflow:hidden";
-      var frame = document.createElement("iframe");
-      frame.src = frameUrl;
-      frame.setAttribute("allow", "clipboard-read; clipboard-write");
-      frame.style.cssText = "width:100%;height:100vh;border:0;display:block";
-      win.document.body.appendChild(frame);
-      win.document.title = "拾知 · 悬浮速记";
-      status.textContent = "已打开置顶小窗。请保持本页打开；在小窗里填写并保存。";
-      win.addEventListener("pagehide", function () { button.disabled = false; status.textContent = "小窗已关闭，可以再次点击开启。"; });
+      status.textContent = "已打开置顶小窗并进入云端速记页。请在小窗里填写并保存。";
+      win.location.href = frameUrl;
     }).catch(function (err) {
       button.disabled = false;
       status.textContent = "打开画中画失败：" + err.message + "。请用最新版桌面 Edge/Chrome。";
