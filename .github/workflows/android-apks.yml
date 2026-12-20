@@ -34,14 +34,25 @@ jobs:
           mkdir -p android/app/src/device/assets/public
           cp -r web/. android/app/src/device/assets/public/
           rm -rf android/app/src/device/assets/public/downloads
+      - name: Decode fixed signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.SHIZHI_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_B64"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shizhi-signing.p12"
+          echo "SHIZHI_KEYSTORE_FILE=$RUNNER_TEMP/shizhi-signing.p12" >> "$GITHUB_ENV"
       - name: Build both APKs
         working-directory: android
-        run: gradle --no-daemon :app:assembleDeviceDebug :app:assembleCloudDebug
+        env:
+          SHIZHI_KEYSTORE_PASSWORD: ${{ secrets.SHIZHI_KEYSTORE_PASSWORD }}
+          SHIZHI_KEY_ALIAS: ${{ secrets.SHIZHI_KEY_ALIAS }}
+          SHIZHI_KEY_PASSWORD: ${{ secrets.SHIZHI_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleDeviceRelease :app:assembleCloudRelease
       - name: Collect and verify APKs
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/device/debug/app-device-debug.apk dist/shizhi-device.apk
-          cp android/app/build/outputs/apk/cloud/debug/app-cloud-debug.apk dist/shizhi-cloud.apk
+          cp android/app/build/outputs/apk/device/release/app-device-release.apk dist/shizhi-device.apk
+          cp android/app/build/outputs/apk/cloud/release/app-cloud-release.apk dist/shizhi-cloud.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
           "$APKSIGNER" verify --verbose --print-certs dist/shizhi-device.apk
           "$APKSIGNER" verify --verbose --print-certs dist/shizhi-cloud.apk

@@ -72,7 +72,6 @@ if not DEVICE_EDITION_URL:
     DEVICE_EDITION_URL = "https://luo-yun-yan.github.io/acquire-knowledge/web/"
 APK_DEVICE_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-device.apk"
 APK_CLOUD_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-cloud.apk"
-FLOAT_WINDOW_ZIP_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-float-windows.zip"
 
 
 def data_dir_problem():
@@ -4045,25 +4044,19 @@ def show_video_upload_form(user):
                     st.rerun()
 
 
-def show_float_page(user):
-    """画出「悬浮速记」轻量页：登录后直接写入当前账号的资料库。"""
-    st.title("🪟 拾知 · 悬浮速记")
-    st.caption(f"已登录：{user['username']} · 保存到当前云端账号的资料库，不需要 API Key。")
-    with st.form("float_note_form", clear_on_submit=True):
-        note = st.text_area("速记内容", height=180, key="float_note_content", placeholder="想到什么，随手写在这里。")
-        note_title = st.text_input("标题（可留空，自动取第一句）", key="float_note_title")
-        submitted = st.form_submit_button("存进资料库", use_container_width=True)
-    if submitted:
+def show_quick_float_form(prefix):
+    """同会话悬浮速记表单：直接写当前登录账号资料库，不新开登录页。"""
+    st.caption("同会话悬浮速记：直接写进当前登录账号的资料库，不换网址、不重新登录、不下载本地程序、不需要 API Key。")
+    note = st.text_area("速记内容", key=f"float_text_{prefix}", height=140, placeholder="想到什么，随手写在这里。")
+    if st.button("存进资料库", key=f"float_save_{prefix}", use_container_width=True):
         content = note.strip()
         if not content:
             st.warning("速记内容不能为空。")
         else:
-            result = organize(content, user["id"])
-            title = note_title.strip()[:100] or result["title"]
-            add_record(user["id"], "text", content, title, result["tags"], result["summary"])
-            st.success(f"已存入资料库：{title}")
-    st.divider()
-    st.link_button("打开完整云端版", current_cloud_url() or "/", use_container_width=True)
+            result = organize(content, st.session_state.get("user_id"))
+            add_record(st.session_state.get("user_id"), "text", content, result["title"], result["tags"], result["summary"])
+            st.session_state.flash = ("success", "已存进资料库：" + result["title"])
+            st.rerun()
 
 
 def show_tools(user):
@@ -4072,12 +4065,10 @@ def show_tools(user):
     st.title("🧰 功能运行")
     st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
     st.subheader("1. 🪟 悬浮窗")
-    st.caption("桌面始终置顶的速记小窗。它打开云版的轻量速记页；登录后写下的内容会存进当前云端账号，不使用 API Key、不直接读服务器数据库。")
-    float_url = (current_cloud_url() or "") + "/?float=1"
-    col_float_open, col_float_download = st.columns(2)
-    col_float_open.link_button("打开网页悬浮速记", float_url, use_container_width=True)
-    col_float_download.link_button("下载 Windows 悬浮窗", FLOAT_WINDOW_ZIP_URL, use_container_width=True)
-    st.caption("Windows 下载包内含一键启动器：首次填云端地址（默认公共云版，也可填自己的自托管地址），用 Edge/Chrome 小窗并尽量设置始终置顶。")
+    st.caption("当前登录会话里的悬浮速记窗：点开即可写字保存，不新开登录页、不下载可执行程序。")
+    with st.popover("🪟 打开悬浮速记窗", use_container_width=True):
+        show_quick_float_form("tools")
+    st.caption("手机安卓 App 内另有原生悬浮窗（可显示在其他应用上层）；权限由系统设置授予。")
     st.divider()
     st.subheader("2. 🖼️ 图片转文字")
     st.caption("用 RapidOCR 把图片里的文字取出来，可修改后按现有规则整理并保存成一条资料。")
@@ -4607,12 +4598,6 @@ def main():
         show_auth()
         return
     apply_appearance(user)
-    float_flag = st.query_params.get("float", "")
-    if isinstance(float_flag, list):
-        float_flag = float_flag[0] if float_flag else ""
-    if str(float_flag).strip().lower() in ("1", "true", "yes"):
-        show_float_page(user)
-        return
     page = show_sidebar(user)
     show_flash()
     show_share_confirmation(user)
