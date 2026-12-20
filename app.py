@@ -3102,11 +3102,24 @@ def revoke_remember_token(raw_token):
 
 
 def read_remember_cookie():
-    """从请求 cookie 读取自动登录 token。"""
+    """从请求 cookie（含 Cookie 头回退）读取自动登录 token。"""
     try:
-        return str(st.context.cookies.get(REMEMBER_COOKIE_NAME, "") or "").strip()
+        token = str(st.context.cookies.get(REMEMBER_COOKIE_NAME, "") or "").strip()
+        if token:
+            return token
     except Exception:
-        return ""
+        pass
+    try:
+        header = st.context.headers.get("Cookie") or st.context.headers.get("cookie") or ""
+        for part in str(header).split(";"):
+            if "=" not in part:
+                continue
+            name, value = part.split("=", 1)
+            if name.strip() == REMEMBER_COOKIE_NAME:
+                return value.strip().strip('"')
+    except Exception:
+        pass
+    return ""
 
 
 def write_remember_cookie(token):
@@ -3123,6 +3136,8 @@ def write_remember_cookie(token):
 
 def show_auth():
     """未登录时：空库先创建首个管理员，之后显示登录和注册表单。"""
+    if st.session_state.pop("remember_auth_failed", False):
+        st.warning("检测到上次的自动登录凭据，但它已失效或已退出；请重新输入账号密码。")
     st.title("📚 拾知")
     with closing(sqlite3.connect(DB_PATH)) as conn:
         has_user = conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
@@ -5056,13 +5071,16 @@ def main():
         write_remember_cookie(pending_remember_set)
     user = get_user(st.session_state.get("user_id"))
     if user is None:
-        remembered_user = resolve_remember_token(read_remember_cookie())
+        remembered_raw = read_remember_cookie()
+        remembered_user = resolve_remember_token(remembered_raw)
         if remembered_user is not None:
             user = remembered_user
             st.session_state.user_id = user["id"]
             st.session_state.username = user["username"]
             st.session_state.flash = f"欢迎回来，{user['username']}！已自动登录。"
         else:
+            if remembered_raw:
+                st.session_state["remember_auth_failed"] = True
             st.session_state.pop("user_id", None)
             st.session_state.pop("username", None)
             apply_appearance()
