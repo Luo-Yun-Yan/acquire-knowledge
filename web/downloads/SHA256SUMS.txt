@@ -1,2 +1,2 @@
-dad2d7eb7ede8d13b08b1abd7447660f0165e9ae3f9512dccf7c85d8fdb6cc56  shizhi-device.apk
-e7ad2997b02e9695d9f3f99fc9c83f08432da70ade3a0daa3d006de0dfdffd7a  shizhi-cloud.apk
+33681cbd73b2ec1878194c66a4dd05201c13f1c73c202a199c343b65e6c45efc  shizhi-device.apk
+b07f6fd6b33ee163bcb8f931be4391536e3304af53851565aa0cc58b0779621b  shizhi-cloud.apk
