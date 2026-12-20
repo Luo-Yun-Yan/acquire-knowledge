@@ -1,14 +1,14 @@
-﻿{
-    "device":  {
-                   "sha256":  "c79fabca65bee1aac86b016bd577b9472139b9287bc04b03edf2ac7c3de59003",
-                   "url":  "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk"
-               },
-    "cloud":  {
-                  "sha256":  "e05866b4f3fa21e2ccafc54325171c376624996849348843809f5454a644a20f",
-                  "url":  "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk"
-              },
-    "versionName":  "3.0.0",
-    "releasedAt":  "2026-12-20",
-    "versionCode":  3,
-    "notes":  "当前版本按钮显示更新，另一版本显示下载；新增检查更新/自动更新提示"
+{
+  "versionCode": 4,
+  "versionName": "4.0.0",
+  "releasedAt": "2026-12-20",
+  "notes": "新增悬浮球/小窗/全屏三态、屏幕文字本地OCR摘录（不保存视频/图片）；黄色更新公告移到页面最上方；当前版本按钮显示更新，另一版本显示下载。请勿在摘录时打开私密内容。",
+  "device": {
+    "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk",
+    "sha256": "8949a021a98a13caacaf9749f931f117ef783e12e4232a50267fc633deb789e7"
+  },
+  "cloud": {
+    "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk",
+    "sha256": "00b31e0be075b8d20a0cd7892c44a02997fbb357f414dc8ac7f3b6ca0eaad571"
+  }
 }
