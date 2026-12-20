@@ -1,4 +1,4 @@
-# 拾知
+﻿# 拾知
 
 拾知现在有云端版与设备版两份正式入口；云端版另有可长期保存的自托管部署方案：
 
@@ -36,7 +36,7 @@
 | **设备版 APK（离线）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk> | Android，内置设备版页面，数据在手机本地 IndexedDB，不需要服务器或 API |
 | **云版 APK（可填服务器）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk> | Android，首次启动显示「云端服务器地址」填写；默认公共云版，也可填自己的自托管地址 |
 
-- 两个应用 ID 不同，可同时安装；**固定测试签名 v2.0.0**，安装时需允许安装未知应用，不是应用商店版。v1 若签名不一致需卸载旧版，再用手机浏览器下载 v2 一次；之后 APK 内可下载安装另一版本/更新。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
+- 两个应用 ID 不同，可同时安装；**固定测试签名 v3.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
 - 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
 - 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
 - 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：悬浮窗改为当前登录会话内的悬浮速记浮层，不用重新登录。
@@ -152,3 +152,4 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 - `requirements.txt`：Python 依赖。
 - `web/`：设备版本地离线 PWA：`index.html`、`style.css`、`app.js`、`manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png`。
 - `icon.png`、`icon.ico`：应用图标；`.streamlit/config.toml`：服务器配置。
+

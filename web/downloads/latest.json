@@ -1,0 +1,14 @@
+﻿{
+    "device":  {
+                   "sha256":  "c79fabca65bee1aac86b016bd577b9472139b9287bc04b03edf2ac7c3de59003",
+                   "url":  "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk"
+               },
+    "cloud":  {
+                  "sha256":  "e05866b4f3fa21e2ccafc54325171c376624996849348843809f5454a644a20f",
+                  "url":  "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk"
+              },
+    "versionName":  "3.0.0",
+    "releasedAt":  "2026-12-20",
+    "versionCode":  3,
+    "notes":  "当前版本按钮显示更新，另一版本显示下载；新增检查更新/自动更新提示"
+}
