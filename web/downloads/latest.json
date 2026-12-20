@@ -1,14 +1,14 @@
 {
-  "versionCode": 4,
-  "versionName": "4.0.0",
+  "versionCode": 5,
+  "versionName": "5.0.0",
   "releasedAt": "2026-12-20",
-  "notes": "新增悬浮球/小窗/全屏三态、屏幕文字本地OCR摘录（不保存视频/图片）；黄色更新公告移到页面最上方；当前版本按钮显示更新，另一版本显示下载。请勿在摘录时打开私密内容。",
+  "notes": "登录页APK改由云版直接下发（手机浏览器点击即可下载）；设备版入口增加同页备用链接；Android端下载按钮原生安装。已含三态屏幕摘录悬浮球与黄色更新公告。",
   "device": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk",
-    "sha256": "8949a021a98a13caacaf9749f931f117ef783e12e4232a50267fc633deb789e7"
+    "sha256": "b6acc03e56591998baaa135e1e324ce90636e226604a1258cac0576dc22f4814"
   },
   "cloud": {
     "url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk",
-    "sha256": "00b31e0be075b8d20a0cd7892c44a02997fbb357f414dc8ac7f3b6ca0eaad571"
+    "sha256": "590624783645e3bdffd6085a43f2ab183126e3703ce09d97fa148199b09b4742"
   }
 }
