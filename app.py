@@ -4618,7 +4618,7 @@ def show_tools(user):
         if is_wechat_client():
             show_wechat_apk_notice()
         else:
-            st.link_button("下载云版 APK（原生悬浮窗）", APK_CLOUD_URL, use_container_width=True)
+            st.link_button("下载云版 APK（原生悬浮窗，约 13MB）", APK_CLOUD_URL, use_container_width=True)
     else:
         st.caption("桌面 Edge/Chrome 点下面按钮可打开真正的置顶画中画小窗；不需要重新登录、不下载程序。")
         show_float_pip_button(user_id)
