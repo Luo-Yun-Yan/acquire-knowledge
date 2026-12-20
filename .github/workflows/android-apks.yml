@@ -15,7 +15,7 @@ on:
       - '.github/workflows/android-apks.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -62,3 +62,13 @@ jobs:
         with:
           name: shizhi-apks
           path: dist/
+      - name: Publish APKs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v4
+          name: "拾知 Android APK v4.0.0"
+          body: "v4.0.0：三态屏幕摘录悬浮球（本地ML Kit OCR）、黄色更新公告、动态更新按钮。APK 使用固定测试签名。"
+          files: |
+            dist/shizhi-device.apk
+            dist/shizhi-cloud.apk
+            dist/SHA256SUMS.txt
