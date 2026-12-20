@@ -29,6 +29,9 @@ APP_DIR = Path(__file__).resolve().parent
 screen_ocr_component = components.declare_component(
     "shizhi_screen_ocr", path=str(APP_DIR / "static" / "screen_ocr")
 )
+remember_restore_component = components.declare_component(
+    "shizhi_remember_restore", path=str(APP_DIR / "static" / "remember_restore")
+)
 _DATA_DIR_ENV = (os.environ.get("SHIZHI_DATA_DIR") or "").strip()
 _DATA_DIR_SECRET = ""
 if not _DATA_DIR_ENV:
@@ -3138,13 +3141,6 @@ def write_remember_cookie(token):
     st.iframe(script, height=1)
 
 
-def restore_remember_from_local_storage_script():
-    """未登录且没有 remember 参数时，用同源脚本把 localStorage token 带进 URL 重进。"""
-    script = ("<script>try{var t=localStorage.getItem('shizhi_remember');"
-              "if(t){var u=new URL(window.parent.location.href);u.searchParams.set('remember',t);window.parent.location.href=u.href;}}catch(e){}</script>")
-    st.iframe(script, height=1)
-
-
 def show_auth():
     """未登录时：空库先创建首个管理员，之后显示登录和注册表单。"""
     if st.session_state.pop("remember_auth_failed", False):
@@ -3192,7 +3188,9 @@ def show_auth():
                 st.error("用户名或密码不正确。")
             else:
                 if login_remember:
-                    st.session_state.remember_cookie_set = issue_remember_token(user["id"])
+                    remember_token = issue_remember_token(user["id"])
+                    st.session_state.remember_cookie_set = remember_token
+                    st.session_state.remember_token_raw = remember_token
                 else:
                     st.session_state.remember_cookie_clear = True
                 st.session_state.user_id = user["id"]
@@ -5069,7 +5067,7 @@ def main():
             show_token_float_page(float_user)
         return
     if st.session_state.get("do_logout"):
-        revoke_remember_token(read_remember_cookie())
+        revoke_remember_token(st.session_state.get("remember_token_raw") or read_remember_cookie())
         for key in list(st.session_state.keys()):
             st.session_state.pop(key)
         st.session_state["remember_cookie_clear"] = True
@@ -5093,6 +5091,7 @@ def main():
             st.session_state.user_id = user["id"]
             st.session_state.username = user["username"]
             st.session_state.flash = f"欢迎回来，{user['username']}！已自动登录。"
+            st.session_state.remember_token_raw = remembered_raw
             if remember_param:
                 st.query_params.pop("remember", None)
         else:
@@ -5106,7 +5105,21 @@ def main():
             st.session_state.pop("username", None)
             apply_appearance()
             if not remember_param:
-                restore_remember_from_local_storage_script()
+                restore_event = remember_restore_component(key="remember_restore_component", default=None)
+                if isinstance(restore_event, dict) and restore_event.get("token"):
+                    restore_token = str(restore_event.get("token") or "").strip()
+                    if restore_token and restore_token != st.session_state.get("remember_restore_last"):
+                        st.session_state["remember_restore_last"] = restore_token
+                        restored = resolve_remember_token(restore_token)
+                        if restored is not None:
+                            st.session_state.user_id = restored["id"]
+                            st.session_state.username = restored["username"]
+                            st.session_state.flash = f"欢迎回来，{restored['username']}！已自动登录。"
+                            st.session_state.remember_token_raw = restore_token
+                            st.rerun()
+                        else:
+                            st.session_state["remember_auth_failed"] = True
+                            write_remember_cookie("")
             show_auth()
             return
     apply_appearance(user)
