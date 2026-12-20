@@ -153,3 +153,12 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 - `web/`：设备版本地离线 PWA：`index.html`、`style.css`、`app.js`、`manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png`。
 - `icon.png`、`icon.ico`：应用图标；`.streamlit/config.toml`：服务器配置。
 
+
+## v4 屏幕摘录悬浮球
+
+- Android 悬浮窗三态：小球（可拖动）→小窗（放大/缩成小球/手动速记）→全屏（并排「开始」「结束」按钮）。
+- 点开始弹 Android MediaProjection 屏幕捕获授权；授权后用本地 ML Kit 中文 OCR 去重收集屏幕文字，不保存视频/图片。
+- 请勿在摘录时打开聊天、银行、密码、验证码等私密内容；DRM/受保护屏幕无法捕获。
+- 需要 FOREGROUND_SERVICE_MEDIA_PROJECTION、mediaProjection 前台服务、Android 14 specialUse 前台服务和 POST_NOTIFICATIONS；系统显示捕获提示，通知可结束。
+- 黄色更新公告显示在页面最上方；当前版本按钮显示「更新…」，另一版本显示「下载…」；「🔄 检查更新」读取 downloads/latest.json。
+- OEM 悬浮窗“受限设置”需用户本人在系统界面“去解除限制”或 ADB 授权；App 不能绕过。

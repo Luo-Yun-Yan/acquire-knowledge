@@ -72,3 +72,30 @@ jobs:
             dist/shizhi-device.apk
             dist/shizhi-cloud.apk
             dist/SHA256SUMS.txt
+      - name: Commit current APK downloads and latest manifest
+        run: |
+          cp dist/shizhi-device.apk web/downloads/shizhi-device.apk
+          cp dist/shizhi-cloud.apk web/downloads/shizhi-cloud.apk
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          base = Path("web/downloads")
+          h1 = hashlib.sha256((base / "shizhi-device.apk").read_bytes()).hexdigest()
+          h2 = hashlib.sha256((base / "shizhi-cloud.apk").read_bytes()).hexdigest()
+          (base / "SHA256SUMS.txt").write_text(h1 + "  shizhi-device.apk\n" + h2 + "  shizhi-cloud.apk\n", encoding="ascii")
+          info = {
+              "versionCode": 4,
+              "versionName": "4.0.0",
+              "releasedAt": "2026-12-20",
+              "notes": "新增悬浮球/小窗/全屏三态、屏幕文字本地OCR摘录（不保存视频/图片）；黄色更新公告移到页面最上方；当前版本按钮显示更新，另一版本显示下载。请勿在摘录时打开私密内容。",
+              "device": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk", "sha256": h1},
+              "cloud": {"url": "https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk", "sha256": h2},
+          }
+          (base / "latest.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/downloads
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "ci: publish v4 APK downloads and latest manifest"
+          git push origin HEAD:main
