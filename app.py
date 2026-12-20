@@ -14,6 +14,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import time
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -512,7 +513,7 @@ USAGE_TEXT = r"""
 ## 🧰 功能运行
 - **位置**：左侧导航「功能运行」。
 - **作用**：悬浮窗、图片转文字、翻译、链接总结，共四个工具。
-- **悬浮窗**：点「打开悬浮速记窗」在当前登录会话里弹出速记表单，保存到当前账号资料库，不用重新登录。安卓 App 内另有原生悬浮窗（需在系统设置允许显示在其他应用上层），记录在 App 的「悬浮笔记」里查看；电脑不再下载被 Smart App Control 阻止的 exe/bat。
+- **悬浮窗**：桌面 Edge/Chrome 点「打开画中画悬浮窗」会打开真正的置顶小窗（Document Picture-in-Picture，短时令牌免重新登录）；小窗只用于新增文本速记，保存到当前账号。不支持的浏览器可改用「备用：页面内速记窗」。安卓 App 内另有原生悬浮球/小窗/全屏，权限由系统设置授予。
 - **用法**：OCR 选图片后识别，可修改并保存；翻译输入文本后点翻译，可把译文保存为资料；链接总结粘贴公开网页链接，抓取后生成摘要/要点可修改保存。
 - **注意**：翻译/链接总结走当前 API 渠道，失败退回原文或本地规则摘要；链接总结只抓公开网页，拒绝本机和内网地址，不绕过付费。
 
@@ -1407,6 +1408,17 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS float_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at REAL NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_float_tokens_expires ON float_tokens(expires_at)")
         seed_default_channels(conn)
         conn.commit()
 
@@ -4055,6 +4067,91 @@ def show_video_upload_form(user):
                     st.rerun()
 
 
+def issue_float_token(user_id):
+    """生成只用于极简悬浮速记页的短时令牌，返回原始令牌。"""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now_ts = time.time()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute("DELETE FROM float_tokens WHERE expires_at <= ?", (now_ts,))
+        conn.execute(
+            "INSERT INTO float_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+            (token_hash, int(user_id), now_ts + 6 * 60 * 60, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        conn.commit()
+    return raw_token
+
+
+def resolve_float_token(raw_token):
+    """校验悬浮窗令牌并返回对应账号；无效或过期返回 None。"""
+    token = str(raw_token or "").strip()
+    if not token or len(token) > 200:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT user_id, expires_at FROM float_tokens WHERE token_hash = ?", (digest,)).fetchone()
+    if row is None or float(row["expires_at"]) <= time.time():
+        return None
+    return get_user(row["user_id"])
+
+
+def show_float_pip_button(user_id):
+    """画出真正的浏览器画中画悬浮窗按钮；令牌只给当前账号的极简速记页。"""
+    base_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/")
+    float_url = f"{base_url}/?float=1&token={issue_float_token(user_id)}"
+    html_code = f"""
+<div style="font-family:system-ui,'Microsoft YaHei',sans-serif;color:#f5f7fa;padding:2px 0">
+  <button id="shizhi-pip-btn" style="width:100%;min-height:48px;border:1px solid #3b82f6;border-radius:10px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:700;cursor:pointer">🪟 打开画中画悬浮窗</button>
+  <div id="shizhi-pip-msg" style="margin-top:6px;font-size:12px;color:#b8c4d4">桌面 Edge/Chrome 支持画中画置顶小窗；不支持时会提示，可用下方页内速记备用。</div>
+</div>
+<script>
+(function() {{
+  var btn = document.getElementById('shizhi-pip-btn');
+  var msg = document.getElementById('shizhi-pip-msg');
+  var url = {json.dumps(float_url)};
+  btn.addEventListener('click', function() {{
+    if (!('documentPictureInPicture' in window)) {{
+      msg.textContent = '当前浏览器不支持画中画悬浮窗，请用桌面版 Edge/Chrome；下方页内速记仍可使用。';
+      return;
+    }}
+    window.documentPictureInPicture.requestWindow({{ width: 380, height: 580 }}).then(function(win) {{
+      win.document.body.style.cssText = 'margin:0;background:#0f1115;height:100vh;overflow:hidden';
+      var frame = document.createElement('iframe');
+      frame.src = url;
+      frame.setAttribute('allow', 'clipboard-read; clipboard-write');
+      frame.style.cssText = 'width:100%;height:100vh;border:0;display:block';
+      win.document.body.appendChild(frame);
+      win.document.title = '拾知 · 悬浮速记';
+      msg.textContent = '已打开置顶小窗，在浮窗里填写并保存即可。';
+    }}).catch(function(err) {{
+      msg.textContent = '打开画中画失败：' + err.message + '。请用最新版桌面 Edge/Chrome，或使用页内速记备用。';
+    }});
+  }});
+}})();
+</script>
+"""
+    st.iframe(html_code, height=116)
+
+
+def show_token_float_page(user):
+    """画出带短时令牌的极简悬浮速记页：只能向本人资料库新增文本速记。"""
+    st.title("🪟 拾知 · 悬浮速记")
+    st.caption(f"已通过悬浮窗短时令牌进入账号「{user['username']}」；此页不能进入云版其它页面。")
+    with st.form("pip_float_form", clear_on_submit=True):
+        note = st.text_area("速记内容", key="pip_float_note", height=190, placeholder="想到什么，随手写在这里。")
+        submitted = st.form_submit_button("存进资料库", use_container_width=True)
+    if submitted:
+        content = note.strip()
+        if not content:
+            st.warning("速记内容不能为空。")
+        else:
+            result = organize(content, user["id"])
+            add_record(user["id"], "text", content, result["title"], result["tags"], result["summary"])
+            st.success("已存进资料库：" + result["title"])
+    st.caption("关掉此窗口即可关闭悬浮速记。令牌约 6 小时有效，过期后请回云版重新打开画中画。")
+
+
 def show_quick_float_form(prefix):
     """同会话悬浮速记表单：直接写当前登录账号资料库，不新开登录页。"""
     st.caption("同会话悬浮速记：直接写进当前登录账号的资料库，不换网址、不重新登录、不下载本地程序、不需要 API Key。")
@@ -4076,8 +4173,9 @@ def show_tools(user):
     st.title("🧰 功能运行")
     st.caption("常用工具的集中入口。每个工具下面写了作用；AI 工具都走「设置」里当前选中的 API 渠道。")
     st.subheader("1. 🪟 悬浮窗")
-    st.caption("当前登录会话里的悬浮速记窗：点开即可写字保存，不新开登录页、不下载可执行程序。")
-    with st.popover("🪟 打开悬浮速记窗", use_container_width=True):
+    st.caption("桌面 Edge/Chrome 点下面按钮可打开真正的置顶画中画小窗；不需要重新登录、不下载程序。")
+    show_float_pip_button(user_id)
+    with st.popover("备用：页面内速记窗", use_container_width=True):
         show_quick_float_form("tools")
     st.caption("手机安卓 App 内另有原生悬浮窗（可显示在其他应用上层）；权限由系统设置授予。")
     st.divider()
@@ -4598,6 +4696,21 @@ def main():
         st.caption("自托管云版不会把账号、资料或上传写到代码目录或运行电脑的当前位置，请按 README 设置 SHIZHI_DATA_DIR 或使用 Docker Compose。")
         return
     init_db()
+    raw_float = st.query_params.get("float", "")
+    if isinstance(raw_float, list):
+        raw_float = raw_float[0] if raw_float else ""
+    if str(raw_float).strip().lower() in ("1", "true", "yes"):
+        raw_token = st.query_params.get("token", "")
+        if isinstance(raw_token, list):
+            raw_token = raw_token[0] if raw_token else ""
+        float_user = resolve_float_token(raw_token)
+        if float_user is None:
+            st.error("悬浮窗链接已过期或无效，请回到云版重新打开画中画悬浮窗。")
+            st.caption("这个地址只用于极简悬浮速记，不提供云版登录。")
+        else:
+            apply_appearance(float_user)
+            show_token_float_page(float_user)
+        return
     if st.session_state.get("do_logout"):
         for key in list(st.session_state.keys()):
             st.session_state.pop(key)

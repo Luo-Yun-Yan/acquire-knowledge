@@ -162,3 +162,11 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 - 需要 FOREGROUND_SERVICE_MEDIA_PROJECTION、mediaProjection 前台服务、Android 14 specialUse 前台服务和 POST_NOTIFICATIONS；系统显示捕获提示，通知可结束。
 - 黄色更新公告显示在页面最上方；当前版本按钮显示「更新…」，另一版本显示「下载…」；「🔄 检查更新」读取 downloads/latest.json。
 - OEM 悬浮窗“受限设置”需用户本人在系统界面“去解除限制”或 ADB 授权；App 不能绕过。
+
+
+## 电脑网页画中画悬浮窗
+
+- 云版「功能运行 → 悬浮窗」可打开 Document Picture-in-Picture 画中画置顶小窗（桌面 Edge/Chrome 支持）。
+- 小窗通过 6 小时短时令牌进入极简速记页，不用重新登录；令牌只允许给本人新增文本资料，不能访问侧栏/设置/分享等其它页面。
+- 浏览器不支持画中画时，会提示并使用「备用：页面内速记窗」（同会话、保存到账号）。
+- 手机端继续用 Android 原生悬浮球/小窗/全屏；不依赖电脑画中画。
