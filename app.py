@@ -86,6 +86,7 @@ if not DEVICE_EDITION_URL:
     DEVICE_EDITION_URL = "https://luo-yun-yan.github.io/acquire-knowledge/web/"
 APK_DEVICE_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-device.apk"
 APK_CLOUD_URL = DEVICE_EDITION_URL.rstrip("/") + "/downloads/shizhi-cloud.apk"
+APK_DOWNLOAD_PAGE_URL = DEVICE_EDITION_URL.rstrip("/") + "/android-download.html"
 
 
 def data_dir_problem():
@@ -242,6 +243,7 @@ def show_cloud_server_switch(prefix):
 
 def show_app_downloads(prefix):
     """画出两个 APK 的下载按钮（设备离线版 + 可配置服务器的云版）。"""
+    show_wechat_apk_notice()
     st.markdown("#### 📱 下载 App（两个版本）")
     st.caption("Android 安装包：设备版离线可用；云版首次启动可填写公共云地址或自己的服务器地址。测试签名，安装时需允许未知来源。")
     col_device, col_cloud = st.columns(2)
@@ -4253,14 +4255,31 @@ def resolve_float_token(raw_token):
     return get_user(row["user_id"])
 
 
-def is_mobile_client():
-    """根据本次请求的 User-Agent 粗略判断手机浏览器；拿不到 UA 时不当作手机。"""
+def request_user_agent():
+    """读取本次请求的 User-Agent；拿不到时返回空字符串。"""
     try:
         headers = st.context.headers
-        ua = str(headers.get("User-Agent") or headers.get("user-agent") or "")
+        return str(headers.get("User-Agent") or headers.get("user-agent") or "")
     except Exception:
-        ua = ""
-    return bool(re.search(r"Android|iPhone|iPad|iPod|Mobile|IEMobile|Windows Phone", ua, re.IGNORECASE))
+        return ""
+
+
+def is_mobile_client():
+    """根据本次请求的 User-Agent 粗略判断手机浏览器；拿不到 UA 时不当作手机。"""
+    return bool(re.search(r"Android|iPhone|iPad|iPod|Mobile|IEMobile|Windows Phone", request_user_agent(), re.IGNORECASE))
+
+
+def is_wechat_client():
+    """判断是否在微信内置浏览器里打开。"""
+    return "micromessenger" in request_user_agent().lower()
+
+
+def show_wechat_apk_notice():
+    """微信内置浏览器会拦截 APK 下载：提示改用系统浏览器并给下载说明页。"""
+    if not is_wechat_client():
+        return
+    st.warning("你在微信里打开：微信会拦截 APK 下载，点按钮可能没有反应。请点右上角「···」→「在浏览器打开」，再点下载。")
+    st.link_button("打开安卓 APK 下载说明页（可复制链接）", APK_DOWNLOAD_PAGE_URL, use_container_width=True)
 
 
 def show_float_pip_button(user_id):
@@ -4596,7 +4615,10 @@ def show_tools(user):
         st.caption("不置顶：切到别的 App 时看不到；保存后直接进「我的资料 → 待分类」。")
         show_quick_float_form("tools_mobile")
         st.caption("要真正悬浮在其他 App 上方：用【拾知 · 云版 APK】，打开后页面右下角有「🪟 原生悬浮窗」；首次需允许「显示在其他应用上层」和通知。原生悬浮记录保存在 App 本地，不同步云版待分类。")
-        st.link_button("下载云版 APK（原生悬浮窗）", APK_CLOUD_URL, use_container_width=True)
+        if is_wechat_client():
+            show_wechat_apk_notice()
+        else:
+            st.link_button("下载云版 APK（原生悬浮窗）", APK_CLOUD_URL, use_container_width=True)
     else:
         st.caption("桌面 Edge/Chrome 点下面按钮可打开真正的置顶画中画小窗；不需要重新登录、不下载程序。")
         show_float_pip_button(user_id)

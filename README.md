@@ -40,7 +40,7 @@
 | **设备版 APK（离线）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-device.apk> | Android，内置设备版页面，数据在手机本地 IndexedDB，不需要服务器或 API |
 | **云版 APK（可填服务器）** | <https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/shizhi-cloud.apk> | Android，首次启动显示「云端服务器地址」填写；默认公共云版，也可填自己的自托管地址 |
 
-- 两个应用 ID 不同，可同时安装；**固定测试签名 v5.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。
+- 两个应用 ID 不同，可同时安装；**固定测试签名 v5.0.0**，安装时需允许安装未知应用，不是应用商店版。App 内当前版本按钮显示「更新设备版/更新云版」，另一版本显示「下载」；自动读取 `downloads/latest.json` 并在有新版本时弹出更新条，也可点「🔄 检查更新」。v1 若签名不一致需卸载旧版，再用手机浏览器装新包一次。校验文件：<https://luo-yun-yan.github.io/acquire-knowledge/web/downloads/SHA256SUMS.txt>。**微信内置浏览器会拦截 APK 下载**：下载区会提示点右上角「···」→「在浏览器打开」，也可用 [安卓 APK 下载说明页](https://luo-yun-yan.github.io/acquire-knowledge/web/android-download.html)（可复制链接）。
 - 两份下载同时出现在**云版公开页面**（登录/首次页、设置、功能运行）和**设备版页面**的「安装 App」区。
 - 设备版页面新增「云端服务器填写」（保存并测试连接、更新打开云端版链接）；云版登录/设置也有「云端服务器填写 / 切换」，云版 APK 启动页同样有该字段。
 - 电脑端不再下载 exe/bat（会被 Smart App Control 拦）：云版悬浮窗改为 Document Picture-in-Picture 置顶小窗（仅电脑 Edge/Chrome），含快速存放和全屏识别草稿，短时令牌免重新登录；手机浏览器不支持，手机请用「手机速记（页面内）」或安卓云版 APK 原生悬浮窗。

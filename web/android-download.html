@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>拾知 · 安卓 APK 下载</title>
+<style>
+  :root { color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0f1115; color:#f5f7fa; font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; line-height:1.75; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.5rem; margin:8px 0 12px; }
+  h2 { font-size:1.1rem; margin:0 0 8px; }
+  p { margin:0 0 10px; }
+  .muted { color:#b8c4d4; }
+  .card { background:#171c24; border:1px solid #334155; border-radius:16px; padding:16px; margin:0 0 14px; }
+  .warn { border-color:#fbbf24; background:#2b230e; }
+  .actions { display:flex; flex-direction:column; gap:10px; margin-top:12px; }
+  a.big, button.big { display:block; width:100%; min-height:52px; text-align:center; padding:13px 14px; border-radius:12px; font-weight:800; text-decoration:none; font-size:1.01rem; font-family:inherit; cursor:pointer; border:1px solid transparent; line-height:1.4; }
+  a.primary { background:#60a5fa; color:#081220; }
+  a.good { background:#0e3b2f; color:#b8ffdf; border-color:#34d399; }
+  button.secondary { background:#21324a; color:#edf6ff; border-color:#4b6385; }
+  code { display:block; overflow-wrap:anywhere; word-break:break-all; background:#0b1220; border:1px solid #334155; border-radius:10px; padding:10px 12px; color:#bed7f5; font-size:.86rem; margin:8px 0; }
+  a { color:#9cc7ff; }
+  .hidden { display:none !important; }
+  footer { color:#b8c4d4; font-size:.85rem; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>拾知 · 安卓 APK 下载</h1>
+
+  <section class="card warn" id="wechatNotice" hidden>
+    <h2>你在微信里，微信不能下载 APK</h2>
+    <p><strong>请点右上角「···」→「在浏览器打开」</strong>，然后在系统浏览器里点下面的下载按钮。</p>
+    <p class="muted">也可以在微信里复制下面的地址，再打开手机浏览器粘贴：</p>
+    <code id="pageUrl"></code>
+    <button type="button" class="big secondary" id="copyPage">复制本页地址</button>
+    <p class="muted" id="copyStatus" role="status"></p>
+  </section>
+
+  <section class="card" id="normalBox">
+    <h2>选择要下载的版本</h2>
+    <p class="muted" id="normalHint">点击按钮下载 APK。测试签名安装包，安装时需允许未知来源；装好后可打开。</p>
+    <div class="actions">
+      <a class="big primary" href="./downloads/shizhi-cloud.apk" download="shizhi-cloud.apk">下载云版 APK（含原生悬浮窗）</a>
+      <a class="big good" href="./downloads/shizhi-device.apk" download="shizhi-device.apk">下载设备版 APK（离线）</a>
+    </div>
+    <p class="muted" style="margin-top:12px">云版 APK 打开后，页面右下角有「🪟 原生悬浮窗」。首次使用需允许「显示在其他应用上层」和通知；原生悬浮记录保存在 App 本地，不会同步到云版待分类。</p>
+  </section>
+
+  <section class="card" id="browserHelp" hidden>
+    <p>如果浏览器里点下载仍没有开始：长按上面的下载按钮，选择「复制链接地址」，再粘贴到浏览器地址栏打开。</p>
+  </section>
+
+  <footer>
+    返回 <a href="./">设备版首页</a> · <a href="./cloud-entry.html">手机进云版入口</a> · <a href="./cloud-mobile-help.html">手机云版帮助</a>
+  </footer>
+</main>
+<script>
+(function () {
+  var isWechat = /MicroMessenger/i.test(navigator.userAgent || "");
+  var pageUrl = window.location.href.split("#")[0];
+  document.getElementById("pageUrl").textContent = pageUrl;
+  if (isWechat) {
+    document.getElementById("wechatNotice").hidden = false;
+    document.getElementById("browserHelp").hidden = false;
+    document.getElementById("normalBox").hidden = true;
+  }
+  document.getElementById("copyPage").addEventListener("click", function () {
+    var status = document.getElementById("copyStatus");
+    var fallback = function () {
+      var area = document.createElement("textarea");
+      area.value = pageUrl;
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      area.remove();
+      status.textContent = ok ? "已复制。打开手机浏览器，粘贴到地址栏即可。" : "复制失败，请长按上面的地址手动复制。";
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pageUrl).then(function () { status.textContent = "已复制。打开手机浏览器，粘贴到地址栏即可。"; }, fallback);
+    } else { fallback(); }
+  });
+})();
+</script>
+</body>
+</html>
