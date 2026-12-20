@@ -4101,7 +4101,7 @@ def show_float_pip_button(user_id):
     base_url = (current_cloud_url() or "https://shizhi-cloud.streamlit.app").rstrip("/")
     token = issue_float_token(user_id)
     launcher_url = (
-        DEVICE_EDITION_URL.rstrip("/") + "/float-pip.html?server="
+        base_url + "/app/static/float-pip.html?server="
         + quote(base_url, safe="") + "&token=" + quote(token, safe="")
     )
     st.link_button("🪟 打开画中画悬浮窗", launcher_url, use_container_width=True)

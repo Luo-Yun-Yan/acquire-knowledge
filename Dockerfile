@@ -21,6 +21,7 @@ RUN useradd --create-home --uid 10001 shizhi \
 
 COPY --chown=shizhi:shizhi app.py icon.png icon.ico ./
 COPY --chown=shizhi:shizhi .streamlit ./.streamlit
+COPY --chown=shizhi:shizhi static ./static
 
 USER shizhi
 EXPOSE 8501

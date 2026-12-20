@@ -167,6 +167,7 @@ SHIZHI_DATA_DIR=/srv/shizhi-data streamlit run app.py --server.address 0.0.0.0 -
 ## 电脑网页画中画悬浮窗
 
 - 云版「功能运行 → 悬浮窗」可打开 Document Picture-in-Picture 画中画置顶小窗（桌面 Edge/Chrome 支持）。
+- 启动页是同源静态页 `/app/static/float-pip.html`，依赖 `.streamlit/config.toml` 中 `server.enableStaticServing = true`；PiP 窗口内加载带短时令牌的同源速记页。
 - 小窗通过 6 小时短时令牌进入极简速记页，不用重新登录；令牌只允许给本人新增文本资料，不能访问侧栏/设置/分享等其它页面。
 - 浏览器不支持画中画时，会提示并使用「备用：页面内速记窗」（同会话、保存到账号）。
 - 手机端继续用 Android 原生悬浮球/小窗/全屏；不依赖电脑画中画。
